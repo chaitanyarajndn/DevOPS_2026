@@ -1,0 +1,951 @@
+================================================================================================================
+                 AKS ENTERPRISE SCENARIO-BASED QUESTIONS
+                  SECTION 2: POD & APPLICATION TROUBLESHOOTING
+                              ANSWERS (Q13–Q24)
+================================================================================================================
+
+Q13. YOUR APPLICATION POD IS CONTINUOUSLY RESTARTING, AND KUBERNETES SHOWS CRASHLOOPBACKOFF. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, identify the affected Pod.
+
+  kubectl get pods -n <namespace>
+
+- Check the restart count and current status.
+
+- Describe the Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check the Last State, Exit Code and Events section.
+
+- Check previous container logs because the container may have already restarted.
+
+  kubectl logs <pod-name> -n <namespace> --previous
+
+- Check current logs.
+
+  kubectl logs <pod-name> -n <namespace>
+
+COMMON REASONS:
+
+1. APPLICATION ERROR:
+   Application process is crashing due to an internal exception or configuration issue.
+
+2. OOMKILLED:
+   Container exceeded its memory limit and was terminated.
+
+3. CONFIGURATION ISSUE:
+   Missing environment variables, incorrect ConfigMap or Secret.
+
+4. DATABASE CONNECTIVITY:
+   Application cannot connect to its dependent database.
+
+5. HEALTH PROBE FAILURE:
+   Liveness Probe repeatedly fails and Kubernetes restarts the container.
+
+6. STARTUP FAILURE:
+   Application cannot start because of missing dependencies or incorrect startup commands.
+
+RESOLUTION:
+- Check application logs and identify the actual exception.
+- Fix incorrect application configuration.
+- Verify database connectivity.
+- Increase memory limits if justified.
+- Correct Liveness Probe configuration if it is terminating a healthy but slow-starting application.
+- Roll back the deployment if the issue started after a recent release.
+
+PREVENTION:
+- Configure proper resource requests and limits.
+- Implement appropriate health probes.
+- Monitor container restart counts.
+- Maintain centralized application logging.
+
+
+Q14. YOUR POD IS SHOWING IMAGEPULLBACKOFF EVEN THOUGH THE DOCKER IMAGE EXISTS IN ACR. WHAT COULD BE WRONG?
+
+ANSWER:
+- First, check the Pod status.
+
+  kubectl get pods -n <namespace>
+
+- Describe the affected Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check the Events section for image pull errors.
+
+COMMON REASONS:
+
+1. INCORRECT IMAGE NAME:
+   Repository name or image name is incorrect.
+
+2. INCORRECT IMAGE TAG:
+   The specified tag does not exist in ACR.
+
+3. AUTHENTICATION FAILURE:
+   AKS does not have permission to pull images from ACR.
+
+4. NETWORK CONNECTIVITY:
+   AKS cannot reach the ACR endpoint.
+
+5. PRIVATE ENDPOINT / DNS:
+   ACR uses a Private Endpoint, but AKS cannot resolve its private IP.
+
+6. IMAGE ARCHITECTURE:
+   The image is incompatible with the node operating system or CPU architecture.
+
+7. IMAGE REPOSITORY PERMISSIONS:
+   The identity used by AKS does not have the required repository pull permission.
+
+TROUBLESHOOTING:
+
+STEP 1: Verify image details.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+STEP 2: Check whether the image exists in ACR.
+
+  az acr repository list \
+    --name <acr-name> \
+    -o table
+
+STEP 3: Check available tags.
+
+  az acr repository show-tags \
+    --name <acr-name> \
+    --repository <repository-name> \
+    -o table
+
+STEP 4: Check AKS and ACR integration.
+
+  az aks check-acr \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --acr <acr-name>.azurecr.io
+
+STEP 5: Check the AKS identity.
+
+  az aks show \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --query identity
+
+RESOLUTION:
+- Correct the image repository and tag.
+- Assign the required AcrPull permission to the appropriate AKS kubelet identity.
+- If using ACR repository-level ABAC permissions, configure the appropriate repository reader role instead of relying on AcrPull.
+- Verify Private DNS and network connectivity.
+- Restart the deployment after correcting the issue if necessary.
+
+PREVENTION:
+- Integrate AKS with ACR using managed identity.
+- Use immutable image tags.
+- Validate image availability before deployment.
+- Monitor image pull failures.
+
+
+Q15. YOUR APPLICATION CONTAINER IS RUNNING, BUT THE KUBERNETES POD IS SHOWING 0/1 READY. HOW WILL YOU INVESTIGATE?
+
+ANSWER:
+- First, check the Pod status.
+
+  kubectl get pods -n <namespace>
+
+- If the Pod shows Running but 0/1 Ready, it means the container is running but has not passed its readiness condition.
+
+- Describe the Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check the Conditions and Events sections.
+
+- Check application logs.
+
+  kubectl logs <pod-name> -n <namespace>
+
+- Check the configured Readiness Probe.
+
+  kubectl get pod <pod-name> -n <namespace> -o yaml
+
+COMMON REASONS:
+
+1. READINESS PROBE FAILURE:
+   The application is not responding successfully on the configured health endpoint.
+
+2. WRONG PORT:
+   Readiness Probe is checking the wrong application port.
+
+3. WRONG PATH:
+   Health check URL is incorrect.
+
+4. APPLICATION STARTUP:
+   Application process is running, but initialization is incomplete.
+
+5. DEPENDENCY FAILURE:
+   Application cannot connect to the database or another required dependency.
+
+6. NETWORK ISSUE:
+   Health probe cannot reach the application endpoint.
+
+RESOLUTION:
+- Verify the application health endpoint.
+- Correct the readiness probe path and port.
+- Adjust initialDelaySeconds, timeoutSeconds and failureThreshold where appropriate.
+- Fix database or dependency connectivity issues.
+
+IMPORTANT:
+- Readiness Probe determines whether a Pod should receive traffic.
+- If Readiness Probe fails, the Pod is removed from the ready endpoints of its Service.
+- Kubernetes does not restart the container just because Readiness Probe fails.
+
+PREVENTION:
+- Implement reliable health endpoints.
+- Configure appropriate readiness checks.
+- Ensure the application is ready before receiving production traffic.
+
+
+Q16. YOUR POD IS SHOWING OOMKILLED. HOW WILL YOU IDENTIFY THE ROOT CAUSE AND PREVENT IT?
+
+ANSWER:
+- First, identify the affected Pod.
+
+  kubectl get pods -n <namespace>
+
+- Describe the Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check the Last State section.
+
+  Reason: OOMKilled
+
+- Check container resource limits.
+
+  kubectl get pod <pod-name> -n <namespace> -o yaml
+
+- Check current resource consumption.
+
+  kubectl top pod <pod-name> -n <namespace> --containers
+
+ROOT CAUSE:
+OOMKilled means the container was terminated because it exceeded its available memory limit or was affected by memory exhaustion at the node level.
+
+COMMON REASONS:
+
+1. APPLICATION MEMORY LEAK:
+   Application continuously consumes memory without releasing it.
+
+2. LOW MEMORY LIMIT:
+   Container memory limit is insufficient for the workload.
+
+3. HIGH TRAFFIC:
+   Sudden traffic increases memory consumption.
+
+4. LARGE DATA PROCESSING:
+   Application processes large files or datasets in memory.
+
+5. MEMORY INTENSIVE OPERATIONS:
+   Database queries or application operations consume excessive memory.
+
+RESOLUTION:
+- Identify actual memory consumption.
+- Analyze application logs and memory behavior.
+- Optimize application memory usage.
+- Increase container memory limits if justified.
+- Configure appropriate memory requests and limits.
+
+EXAMPLE:
+
+  resources:
+    requests:
+      memory: "512Mi"
+    limits:
+      memory: "1Gi"
+
+IMPORTANT:
+- Memory Request = Memory used by the scheduler for placement decisions.
+- Memory Limit = Maximum memory the container is allowed to consume.
+- Increasing the memory limit without identifying a memory leak may only delay the problem.
+
+PREVENTION:
+- Monitor memory utilization.
+- Configure appropriate resource requests and limits.
+- Perform application memory profiling.
+- Configure alerts for memory consumption and OOMKilled events.
+
+
+Q17. YOUR APPLICATION IS WORKING INSIDE THE CONTAINER, BUT USERS CANNOT ACCESS IT THROUGH THE APPLICATION URL. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, determine whether the application is responding inside the container.
+
+  kubectl exec -it <pod-name> -n <namespace> -- sh
+
+- Test the application locally from inside the container.
+
+  curl http://localhost:<port>
+
+- Check whether the application is listening on the expected port.
+
+  kubectl exec <pod-name> -n <namespace> -- sh -c "ss -lntp"
+
+- Check the Kubernetes Service.
+
+  kubectl get svc -n <namespace>
+
+- Describe the Service.
+
+  kubectl describe svc <service-name> -n <namespace>
+
+- Check Service Endpoints.
+
+  kubectl get endpoints <service-name> -n <namespace>
+
+- For newer Kubernetes environments, also check EndpointSlices.
+
+  kubectl get endpointslices -n <namespace>
+
+- Check Ingress configuration.
+
+  kubectl get ingress -n <namespace>
+
+TROUBLESHOOTING FLOW:
+
+1. APPLICATION LEVEL:
+   - Is the application running?
+   - Is it listening on the correct port?
+   - Is it listening on 0.0.0.0 instead of only 127.0.0.1?
+
+2. POD LEVEL:
+   - Is the Pod Ready?
+   - Is the application container healthy?
+
+3. SERVICE LEVEL:
+   - Is the Service selecting the correct Pods?
+   - Is targetPort correctly configured?
+   - Are ready endpoints available?
+
+4. INGRESS / LOAD BALANCER:
+   - Is the Load Balancer healthy?
+   - Is Ingress configured correctly?
+   - Is DNS pointing to the correct IP?
+
+5. NETWORK LEVEL:
+   - Check NSG, Azure Firewall and routing.
+   - Check whether required ports are allowed.
+
+RESOLUTION:
+- Correct application binding and listening port.
+- Correct Service selectors and targetPort.
+- Fix Ingress or Load Balancer configuration.
+- Correct DNS records and network security rules.
+
+PREVENTION:
+- Validate application connectivity at every layer.
+- Monitor Service endpoints.
+- Implement readiness probes.
+- Maintain proper application and network monitoring.
+
+
+Q18. APPLICATION DEPLOYMENT WAS SUCCESSFUL, BUT AFTER DEPLOYMENT USERS STARTED EXPERIENCING HTTP 500 ERRORS. HOW WILL YOU INVESTIGATE?
+
+ANSWER:
+- First, confirm that the deployment completed successfully.
+
+  kubectl rollout status deployment/<deployment-name> -n <namespace>
+
+- Check the running Pods.
+
+  kubectl get pods -n <namespace> -o wide
+
+- Check application logs.
+
+  kubectl logs <pod-name> -n <namespace>
+
+- If the Pod restarted, check previous logs.
+
+  kubectl logs <pod-name> -n <namespace> --previous
+
+- Check Deployment revision history.
+
+  kubectl rollout history deployment/<deployment-name> -n <namespace>
+
+COMMON REASONS:
+
+1. APPLICATION BUG:
+   Newly deployed code contains an exception or programming error.
+
+2. DATABASE ISSUE:
+   Application cannot connect to the database.
+
+3. CONFIGURATION CHANGE:
+   Incorrect environment variables or application settings.
+
+4. API DEPENDENCY:
+   Application is unable to communicate with another microservice or external API.
+
+5. DATABASE SCHEMA MISMATCH:
+   New application version expects database columns or tables that are unavailable.
+
+6. RESOURCE ISSUE:
+   Application is running but cannot handle incoming requests due to insufficient resources.
+
+7. AUTHENTICATION FAILURE:
+   Application cannot authenticate with dependent services.
+
+RESOLUTION:
+- Identify the exact application exception from logs.
+- Compare the new release with the previous working version.
+- Validate database connectivity and schema compatibility.
+- Correct configuration or application code.
+- If the release is responsible, roll back.
+
+ROLLBACK COMMAND:
+
+  kubectl rollout undo deployment/<deployment-name> -n <namespace>
+
+- Verify rollback:
+
+  kubectl rollout status deployment/<deployment-name> -n <namespace>
+
+PREVENTION:
+- Implement deployment health checks.
+- Use rolling updates with readiness probes.
+- Perform smoke testing after deployment.
+- Use canary or blue-green deployment strategies for critical applications.
+
+
+Q19. YOUR APPLICATION POD CAN COMMUNICATE WITH OTHER PODS, BUT IT CANNOT COMMUNICATE WITH ANOTHER POD IN THE SAME NAMESPACE. WHAT COULD BE THE REASON?
+
+ANSWER:
+- First, identify the source and destination Pods.
+
+  kubectl get pods -n <namespace> -o wide
+
+- Execute into the source Pod.
+
+  kubectl exec -it <source-pod> -n <namespace> -- sh
+
+- Test destination Pod connectivity.
+
+  curl http://<destination-pod-ip>:<port>
+
+- Check whether the destination application is listening on the expected port.
+
+- Check destination Pod logs.
+
+  kubectl logs <destination-pod> -n <namespace>
+
+- Check Pod details.
+
+  kubectl describe pod <destination-pod> -n <namespace>
+
+COMMON REASONS:
+
+1. APPLICATION NOT LISTENING:
+   Destination application is not listening on the expected port.
+
+2. INCORRECT PORT:
+   Source application is connecting to the wrong destination port.
+
+3. NETWORK POLICY:
+   Kubernetes NetworkPolicy is blocking Pod-to-Pod communication.
+
+4. APPLICATION BINDING:
+   Destination application is listening only on localhost (127.0.0.1).
+
+5. POD RESTART:
+   Destination Pod is restarting or temporarily unavailable.
+
+6. DNS ISSUE:
+   Source Pod cannot resolve the destination Pod or Service hostname.
+
+7. NETWORK PLUGIN ISSUE:
+   CNI or underlying Pod networking is experiencing problems.
+
+RESOLUTION:
+- Verify destination application port.
+- Correct application binding.
+- Check NetworkPolicy ingress and egress rules.
+- Verify Pod IP connectivity.
+- Check CNI and node-level networking if multiple Pods are affected.
+
+IMPORTANT:
+Being in the same namespace does not automatically guarantee unrestricted communication.
+NetworkPolicies can restrict communication between Pods in the same namespace.
+
+PREVENTION:
+- Implement appropriate NetworkPolicies.
+- Use Kubernetes Services instead of hardcoding Pod IP addresses.
+- Monitor application connectivity.
+
+
+Q20. YOUR APPLICATION POD CAN COMMUNICATE WITH OTHER PODS, BUT IT CANNOT ACCESS AN AZURE PAAS SERVICE. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, identify the Azure PaaS service.
+
+  Examples:
+  Azure SQL Database
+  Azure Storage Account
+  Azure Key Vault
+  Azure PostgreSQL Flexible Server
+
+- Check whether the application can resolve the service hostname.
+
+  nslookup <service-hostname>
+
+- Check TCP connectivity.
+
+  nc -zv <service-hostname> <port>
+
+- Check application logs.
+
+  kubectl logs <pod-name> -n <namespace>
+
+- Check the Azure PaaS Private Endpoint configuration.
+
+  Azure Portal → Private Endpoint → DNS Configuration
+
+- Check Private DNS Zone integration.
+
+- Check VNet Peering and routing.
+
+- Check NSG and Azure Firewall rules.
+
+- Check the effective routes for the relevant network interfaces where applicable.
+
+COMMON REASONS:
+
+1. PRIVATE DNS ISSUE:
+   PaaS hostname resolves to a public IP instead of the expected private IP.
+
+2. PRIVATE ENDPOINT ISSUE:
+   Private Endpoint connection is rejected or disconnected.
+
+3. NSG BLOCK:
+   Required traffic is blocked by NSG rules.
+
+4. FIREWALL BLOCK:
+   Azure Firewall is blocking the outbound connection.
+
+5. ROUTING ISSUE:
+   UDR is sending traffic through an incorrect next hop.
+
+6. AUTHENTICATION ISSUE:
+   Network connectivity works, but application authentication fails.
+
+7. SERVICE FIREWALL:
+   PaaS service firewall or network access configuration blocks the connection.
+
+RESOLUTION:
+- Correct Private DNS Zone configuration.
+- Verify Private Endpoint connection status.
+- Fix NSG and Azure Firewall rules.
+- Correct UDR and routing configuration.
+- Validate Managed Identity permissions or application credentials.
+
+IMPORTANT:
+Successful DNS resolution does not guarantee successful TCP connectivity or authentication.
+
+PREVENTION:
+- Use Private Endpoints.
+- Integrate the correct Private DNS Zones.
+- Maintain controlled outbound connectivity.
+- Monitor network and application errors.
+
+
+Q21. YOUR APPLICATION PODS ARE FREQUENTLY GETTING TERMINATED AND RECREATED. HOW WILL YOU IDENTIFY WHETHER THE ISSUE IS CAUSED BY KUBERNETES OR THE APPLICATION?
+
+ANSWER:
+- First, identify the affected Pods.
+
+  kubectl get pods -n <namespace> -o wide
+
+- Check restart count and Pod status.
+
+- Describe the affected Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check application logs.
+
+  kubectl logs <pod-name> -n <namespace> --previous
+
+- Check Pod events.
+
+  kubectl get events -n <namespace> --sort-by=.lastTimestamp
+
+- Check Deployment status.
+
+  kubectl describe deployment <deployment-name> -n <namespace>
+
+INVESTIGATION:
+
+1. APPLICATION-LEVEL ISSUE:
+   - Application process crashes.
+   - Unhandled exceptions.
+   - Database connectivity failures.
+   - Application memory leaks.
+   - Incorrect startup commands.
+
+2. KUBERNETES-LEVEL ISSUE:
+   - Liveness Probe failures.
+   - OOMKilled.
+   - Node pressure.
+   - Eviction due to resource pressure.
+   - Deployment rollout or scaling activity.
+
+3. INFRASTRUCTURE-LEVEL ISSUE:
+   - Worker node failure.
+   - VM maintenance or replacement.
+   - Network connectivity problems.
+   - Storage mounting issues.
+
+HOW TO IDENTIFY:
+
+- If the container exits with an application error, investigate application logs.
+- If Last State shows OOMKilled, investigate memory consumption.
+- If events show Unhealthy, investigate health probes.
+- If Pod shows Evicted, investigate node resource pressure.
+- If Pods on one node are affected, investigate that node.
+- If Pods across multiple nodes are affected simultaneously, investigate shared dependencies or cluster-wide issues.
+
+RESOLUTION:
+Fix the identified application, Kubernetes or infrastructure issue rather than repeatedly restarting Pods.
+
+PREVENTION:
+- Configure monitoring and alerting.
+- Use appropriate health probes.
+- Maintain resource requests and limits.
+- Monitor node conditions and Pod events.
+
+
+Q22. A NEWLY DEPLOYED APPLICATION WORKS IN DEV BUT FAILS IN PRODUCTION. BOTH ENVIRONMENTS USE THE SAME DOCKER IMAGE. WHAT WOULD YOU INVESTIGATE?
+
+ANSWER:
+- First, confirm that both environments are using the same image and digest.
+
+  kubectl get pods -n <namespace> -o wide
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Compare application configurations between Dev and Production.
+
+INVESTIGATION:
+
+1. ENVIRONMENT VARIABLES:
+   Check whether required environment variables are configured correctly.
+
+2. CONFIGMAPS AND SECRETS:
+   Check whether Production has the correct configuration values and secrets.
+
+3. DATABASE CONNECTIVITY:
+   Verify database hostname, port, credentials and network connectivity.
+
+4. MANAGED IDENTITY:
+   Check whether the Production identity has the required Azure permissions.
+
+5. NETWORKING:
+   Check Private Endpoints, Private DNS, NSG, Firewall and UDR.
+
+6. RESOURCE LIMITS:
+   Check whether Production resource limits are sufficient.
+
+7. APPLICATION DEPENDENCIES:
+   Check whether required external APIs and services are accessible.
+
+8. IMAGE DIFFERENCES:
+   Verify image digest instead of relying only on the image tag.
+
+COMMANDS:
+
+  kubectl get configmap -n <namespace>
+
+  kubectl get secrets -n <namespace>
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+  kubectl logs <pod-name> -n <namespace>
+
+RESOLUTION:
+- Compare Dev and Production configuration.
+- Correct environment-specific settings.
+- Verify Managed Identity permissions.
+- Fix network and database connectivity.
+- Correct resource requests and limits.
+
+IMPORTANT:
+Same Docker image does not mean both environments have identical runtime configurations.
+
+PREVENTION:
+- Use the same immutable image digest across environments.
+- Manage environment-specific configurations separately.
+- Use Key Vault for sensitive values.
+- Validate infrastructure and dependencies before deployment.
+
+
+Q23. YOUR APPLICATION REQUIRES 4 GB MEMORY, BUT KUBERNETES KEEPS SCHEDULING IT ON A NODE THAT EVENTUALLY EXPERIENCES MEMORY PRESSURE. HOW WILL YOU PREVENT THIS?
+
+ANSWER:
+- First, check the Pod resource configuration.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check node resource utilization.
+
+  kubectl top nodes
+
+- Check Pod resource utilization.
+
+  kubectl top pods -n <namespace>
+
+- Check node conditions.
+
+  kubectl describe node <node-name>
+
+ROOT CAUSE:
+If the application requires 4 GB memory but its memory request is configured too low, Kubernetes Scheduler may place it on a node that does not have sufficient practical capacity for the workload.
+
+RESOLUTION:
+
+1. CONFIGURE MEMORY REQUEST:
+
+   resources:
+     requests:
+       memory: "4Gi"
+
+2. CONFIGURE MEMORY LIMIT:
+
+   resources:
+     limits:
+       memory: "6Gi"
+
+3. USE A SUITABLE NODE POOL:
+   Select a VM size with sufficient allocatable memory.
+
+4. NODE AFFINITY:
+   Schedule memory-intensive workloads on appropriate nodes.
+
+5. NODE ISOLATION:
+   Use dedicated Node Pools and taints/tolerations where required.
+
+6. AUTOSCALING:
+   Configure Cluster Autoscaler to add capacity when Pods cannot be scheduled.
+
+IMPORTANT:
+- Request controls scheduling decisions.
+- Limit controls the maximum memory available to the container.
+- A memory request does not reserve physical memory exclusively for that Pod.
+- Node allocatable memory is less than total VM memory because Kubernetes and system components require resources.
+
+PREVENTION:
+- Configure realistic memory requests and limits.
+- Monitor MemoryPressure.
+- Avoid node overcommitment.
+- Use dedicated Node Pools for resource-intensive workloads.
+
+
+Q24. APPLICATION PODS ARE FAILING INTERMITTENTLY AFTER DEPLOYMENT, BUT RESTARTING THEM TEMPORARILY RESOLVES THE ISSUE. HOW WILL YOU INVESTIGATE THE ACTUAL ROOT CAUSE?
+
+ANSWER:
+- First, identify whether failures started immediately after deployment.
+
+- Check Deployment rollout history.
+
+  kubectl rollout history deployment/<deployment-name> -n <namespace>
+
+- Check current Pods.
+
+  kubectl get pods -n <namespace> -o wide
+
+- Check restart counts and events.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check current and previous container logs.
+
+  kubectl logs <pod-name> -n <namespace>
+
+  kubectl logs <pod-name> -n <namespace> --previous
+
+- Check resource utilization.
+
+  kubectl top pods -n <namespace> --containers
+
+COMMON ROOT CAUSES:
+
+1. MEMORY LEAK:
+   Application memory consumption increases over time.
+
+2. CONNECTION POOL EXHAUSTION:
+   Application has exhausted available database or API connections.
+
+3. THREAD POOL EXHAUSTION:
+   Application cannot process additional requests because available execution threads are exhausted.
+
+4. DATABASE CONNECTION FAILURE:
+   Application intermittently loses connectivity to the database.
+
+5. HEALTH PROBE CONFIGURATION:
+   Probe configuration causes unnecessary restarts.
+
+6. RESOURCE LIMITS:
+   CPU throttling or memory exhaustion affects application performance.
+
+7. APPLICATION BUG:
+   Newly deployed code contains an intermittent runtime issue.
+
+8. DEPENDENCY FAILURE:
+   External APIs or dependent microservices are intermittently unavailable.
+
+INVESTIGATION:
+- Compare logs before and after restarting the Pod.
+- Check whether memory usage continuously increases.
+- Check database connection pool utilization.
+- Check application response times.
+- Correlate failures with deployment timestamps.
+- Check Azure Monitor and Application Insights for dependency failures.
+- Check whether multiple replicas experience the same issue.
+
+RESOLUTION:
+- Fix application memory leaks.
+- Optimize connection pool configuration.
+- Correct health probe settings.
+- Increase resources where justified.
+- Resolve database or external dependency issues.
+- Roll back if the new deployment introduced the problem.
+
+IMPORTANT:
+Restarting a Pod is a temporary recovery action, not a permanent solution.
+
+PREVENTION:
+- Implement application performance monitoring.
+- Monitor memory and connection utilization.
+- Configure appropriate health probes.
+- Perform load testing before production deployment.
+- Maintain proper centralized logging.
+
+
+================================================================================================================
+                       IMPORTANT KUBECTL COMMANDS
+================================================================================================================
+
+1. LIST PODS:
+   kubectl get pods -A
+
+2. CHECK POD DETAILS:
+   kubectl describe pod <pod-name> -n <namespace>
+
+3. CHECK CURRENT LOGS:
+   kubectl logs <pod-name> -n <namespace>
+
+4. CHECK PREVIOUS CONTAINER LOGS:
+   kubectl logs <pod-name> -n <namespace> --previous
+
+5. CHECK POD RESOURCE UTILIZATION:
+   kubectl top pods -A
+
+6. CHECK CONTAINER RESOURCE UTILIZATION:
+   kubectl top pod <pod-name> -n <namespace> --containers
+
+7. CHECK NODE UTILIZATION:
+   kubectl top nodes
+
+8. CHECK POD EVENTS:
+   kubectl get events -n <namespace> --sort-by=.lastTimestamp
+
+9. CHECK POD YAML:
+   kubectl get pod <pod-name> -n <namespace> -o yaml
+
+10. CHECK SERVICES:
+    kubectl get svc -A
+
+11. CHECK ENDPOINTS:
+    kubectl get endpoints -A
+
+12. CHECK ENDPOINT SLICES:
+    kubectl get endpointslices -A
+
+13. CHECK INGRESS:
+    kubectl get ingress -A
+
+14. CHECK DEPLOYMENTS:
+    kubectl get deployments -A
+
+15. CHECK ROLLOUT STATUS:
+    kubectl rollout status deployment/<deployment-name> -n <namespace>
+
+16. CHECK ROLLOUT HISTORY:
+    kubectl rollout history deployment/<deployment-name> -n <namespace>
+
+17. ROLLBACK DEPLOYMENT:
+    kubectl rollout undo deployment/<deployment-name> -n <namespace>
+
+18. EXECUTE INTO CONTAINER:
+    kubectl exec -it <pod-name> -n <namespace> -- sh
+
+19. CHECK CONFIGMAPS:
+    kubectl get configmap -n <namespace>
+
+20. CHECK SECRETS:
+    kubectl get secrets -n <namespace>
+
+
+================================================================================================================
+                     IMPORTANT INTERVIEW CONCEPTS
+================================================================================================================
+
+1. PENDING:
+   Pod cannot be scheduled onto an available node.
+
+2. CRASHLOOPBACKOFF:
+   Container repeatedly exits and Kubernetes retries it with increasing delays.
+
+3. IMAGEPULLBACKOFF:
+   Kubernetes cannot successfully pull the required container image.
+
+4. OOMKILLED:
+   Container was terminated due to memory exhaustion.
+
+5. RUNNING BUT NOT READY:
+   Container is running but has not passed its readiness condition.
+
+6. READINESS PROBE:
+   Determines whether a Pod should receive application traffic.
+
+7. LIVENESS PROBE:
+   Determines whether a container should be restarted.
+
+8. STARTUP PROBE:
+   Protects slow-starting applications by allowing sufficient startup time.
+
+9. CONFIGMAP:
+   Stores non-sensitive application configuration.
+
+10. SECRET:
+    Stores sensitive application configuration data.
+
+11. SERVICE:
+    Provides a stable network endpoint to access application Pods.
+
+12. ENDPOINTS:
+    Represents backend addresses associated with a Service.
+
+13. IMAGEPULLBACKOFF:
+    Commonly caused by incorrect image references, authentication or connectivity issues.
+
+14. ROLLBACK:
+    Restores a previous Deployment revision.
+
+15. RESOURCE REQUEST:
+    Used by Kubernetes Scheduler for Pod placement decisions.
+
+16. RESOURCE LIMIT:
+    Defines the maximum CPU or memory available to a container.
+
+
+================================================================================================================
+END OF SECTION 2
+================================================================================================================

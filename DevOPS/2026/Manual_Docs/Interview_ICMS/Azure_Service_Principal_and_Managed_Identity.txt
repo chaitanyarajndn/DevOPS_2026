@@ -1,0 +1,295 @@
+============================================================
+       AZURE IDENTITY – SERVICE PRINCIPAL & MANAGED IDENTITY
+============================================================
+
+1. SERVICE PRINCIPAL (SP)
+-------------------------
+Definition:
+- A Service Principal is an identity created in Microsoft Entra ID
+  to represent an application, automation tool, or workload.
+- It allows applications and automation tools to authenticate
+  and access Azure resources without using a human user account.
+
+Why do we need it?
+- Terraform pipelines, CI/CD tools, scripts and applications need
+  an identity to authenticate with Azure.
+- Instead of using a personal user account, we use a
+  Service Principal.
+
+Important Components:
+- App Registration:
+  Defines the application identity, including its application ID
+  and authentication configuration.
+
+- Application (Client) ID:
+  A unique identifier of the application.
+
+- Service Principal (Enterprise Application):
+  The application identity's representation inside a
+  specific Microsoft Entra ID tenant.
+
+- Client Secret:
+  A password-like credential used by an application to authenticate.
+
+- Certificate:
+  An alternative credential used for application authentication.
+  It is generally preferred over client secrets for stronger security.
+
+- Tenant ID:
+  Identifies the Microsoft Entra ID tenant where authentication
+  takes place.
+
+Authentication Flow:
+  1. Create an App Registration in Microsoft Entra ID.
+  2. A corresponding Service Principal is created in the tenant.
+  3. Configure a Client Secret, Certificate or Federated Credential.
+  4. Assign the required Azure RBAC role to the Service Principal.
+  5. The application or pipeline authenticates using its credentials.
+  6. Microsoft Entra ID issues an access token.
+  7. The application uses the token to access authorized Azure resources.
+
+Service Principal Types of Authentication:
+- Client Secret:
+  Authenticates using Application ID, Tenant ID and Client Secret.
+
+- Certificate:
+  Authenticates using Application ID, Tenant ID and Certificate.
+
+- Workload Identity Federation:
+  Authenticates using a trusted external identity token (OIDC)
+  without storing a long-lived client secret.
+
+Common Use Cases:
+- Terraform authentication from Azure DevOps or GitHub Actions.
+- CI/CD pipeline authentication with Azure.
+- Automated scripts using Azure CLI or PowerShell.
+- Applications accessing Azure resources through APIs.
+
+Important:
+- A Service Principal is an identity, not a permission.
+- Azure RBAC roles define what the Service Principal can access.
+- Client Secret and Certificate are credentials, not permissions.
+- A Service Principal does not automatically get access to Azure.
+- Assign the minimum required RBAC permissions.
+
+
+2. MANAGED IDENTITY (MI)
+------------------------
+Definition:
+- Managed Identity is an identity managed by Microsoft Entra ID
+  that allows Azure resources to authenticate with other
+  Azure services without managing credentials manually.
+
+Why do we need it?
+- Applications running on Azure VMs, App Services or AKS
+  may need to access Azure Key Vault, Storage Account or other
+  Azure services.
+- Managed Identity eliminates the need to store and rotate
+  application credentials manually.
+
+Types of Managed Identity:
+
+A. SYSTEM-ASSIGNED MANAGED IDENTITY
+------------------------------------
+- A System-Assigned Managed Identity is created as part of
+  an Azure resource's identity configuration.
+- Its lifecycle is directly linked to the Azure resource.
+- When the Azure resource is deleted, its Managed Identity
+  is automatically deleted.
+- It has a one-to-one relationship with its Azure resource.
+
+Example:
+- Enable System-Assigned Managed Identity on an Azure VM.
+- Assign Key Vault Secrets User role to that identity.
+- The VM application can access permitted Key Vault secrets
+  without storing credentials.
+
+B. USER-ASSIGNED MANAGED IDENTITY
+----------------------------------
+- A User-Assigned Managed Identity is created as a separate
+  Azure resource.
+- It has an independent lifecycle from the Azure resource
+  where it is attached.
+- It can be assigned to multiple Azure resources.
+- It can be reused by multiple VMs, App Services or other
+  supported Azure resources.
+
+Example:
+- Create one User-Assigned Managed Identity.
+- Attach it to multiple Azure VMs.
+- Assign it the required Storage Blob Data Reader role.
+- All attached VMs can use that identity to access permitted
+  Storage Account data.
+
+Authentication Flow:
+  1. Enable or attach a Managed Identity to an Azure resource.
+  2. Assign the required Azure RBAC role to the identity.
+  3. The application requests an access token from Azure's
+     managed identity endpoint.
+  4. Microsoft Entra ID issues an access token.
+  5. The application uses the token to access the target
+     Azure service.
+  6. The target service validates the token and checks permissions.
+
+Common Use Cases:
+- Azure VM accessing Azure Key Vault.
+- App Service accessing Azure Storage Account.
+- Azure Function accessing Azure SQL Database.
+- AKS workloads accessing Azure services using
+  Microsoft Entra Workload ID.
+
+Important:
+- Managed Identity is a special type of Service Principal.
+- Microsoft manages its identity credentials.
+- No Client Secret or Certificate management is required.
+- Managed Identity does not automatically provide resource access.
+- Azure RBAC roles must be assigned separately.
+- System-Assigned identity is deleted with its Azure resource.
+- User-Assigned identity exists independently of its attached resources.
+
+
+3. SERVICE PRINCIPAL vs MANAGED IDENTITY
+-----------------------------------------
+- Service Principal:
+  An application identity that can be used from Azure or
+  external environments.
+  Its credentials may need to be managed manually.
+
+- Managed Identity:
+  A special type of Service Principal designed for supported
+  Azure workloads.
+  Azure manages its authentication credentials automatically.
+
+- Service Principal:
+  Can authenticate using Client Secret, Certificate or Federation.
+
+- Managed Identity:
+  Uses Azure-managed identity authentication without requiring
+  manually managed client secrets or certificates.
+
+- Service Principal:
+  Can be used by external CI/CD platforms such as GitHub Actions.
+
+- Managed Identity:
+  Commonly used by Azure-hosted resources such as VMs and App Services.
+
+- Both:
+  Can receive Azure RBAC role assignments.
+  Can authenticate and obtain access tokens from Microsoft Entra ID.
+
+
+4. IMPORTANT IDENTIFIERS – DO NOT CONFUSE
+------------------------------------------
+- Application (Client) ID:
+  Identifies an App Registration.
+
+- Object ID:
+  Identifies a specific object, such as a Service Principal,
+  inside a Microsoft Entra ID tenant.
+
+- Tenant ID:
+  Identifies the Microsoft Entra ID tenant.
+
+- Client Secret:
+  A credential used to authenticate an application.
+
+- Principal ID:
+  In Azure Managed Identity configurations, commonly refers
+  to the Object ID of the Managed Identity's Service Principal.
+
+- Subscription ID:
+  Identifies an Azure subscription.
+
+
+5. REAL-WORLD SCENARIOS
+------------------------
+
+SCENARIO 1: TERRAFORM PIPELINE ACCESSING AZURE
+- Create a Service Principal in Microsoft Entra ID.
+- Configure Workload Identity Federation or Certificate authentication.
+- Create an Azure DevOps or GitHub Actions service connection.
+- Assign the required RBAC role to the Service Principal
+  at the required scope.
+- Terraform uses this identity to provision Azure resources.
+
+SCENARIO 2: AZURE VM ACCESSING KEY VAULT
+- Enable System-Assigned Managed Identity on the VM.
+- Assign Key Vault Secrets User role to the identity.
+- The application running on the VM requests an access token.
+- The application uses that token to retrieve permitted secrets.
+- No Client Secret needs to be stored on the VM.
+
+SCENARIO 3: MULTIPLE VMs ACCESSING STORAGE ACCOUNT
+- Create a User-Assigned Managed Identity.
+- Attach it to multiple Azure VMs.
+- Assign Storage Blob Data Reader role to the identity.
+- All attached VMs can access permitted Blob Storage data.
+
+SCENARIO 4: GITHUB ACTIONS ACCESSING AZURE
+- Create an App Registration and Service Principal.
+- Configure a Federated Identity Credential.
+- Establish trust with the GitHub Actions OIDC token.
+- Assign the required Azure RBAC role.
+- GitHub Actions obtains an Azure access token without
+  storing a long-lived Client Secret.
+
+
+6. INTERVIEW QUESTIONS – IMPORTANT
+------------------------------------
+Q1. What is a Service Principal?
+    An application identity in Microsoft Entra ID used by
+    applications and automation tools to authenticate with Azure.
+
+Q2. What is Managed Identity?
+    An Azure-managed identity that allows supported Azure
+    resources to authenticate without manually managing credentials.
+
+Q3. What is the difference between App Registration and
+    Service Principal?
+    App Registration defines the application identity.
+    Service Principal is its tenant-specific identity
+    used for authentication and access assignments.
+
+Q4. What are the types of Managed Identity?
+    System-Assigned and User-Assigned.
+
+Q5. Can Managed Identity access Key Vault automatically?
+    No. We must assign the required Key Vault permissions
+    through Azure RBAC or the configured access model.
+
+Q6. Can we attach one Managed Identity to multiple VMs?
+    Yes. A User-Assigned Managed Identity can be attached
+    to multiple supported Azure resources.
+
+Q7. What happens to System-Assigned Managed Identity when
+    its VM is deleted?
+    The identity is automatically deleted with the VM.
+
+Q8. Can a Service Principal access Azure without RBAC?
+    It can authenticate and obtain a token, but it cannot
+    perform Azure resource operations without the required
+    permissions.
+
+Q9. Is Managed Identity a type of Service Principal?
+    Yes. A Managed Identity is represented by a special
+    Service Principal in Microsoft Entra ID.
+
+Q10. Can we use Managed Identity in Terraform?
+     Yes. Terraform can authenticate using Managed Identity
+     when running in a supported Azure environment.
+
+Q11. What is Workload Identity Federation?
+     It establishes trust between an external identity provider
+     and Microsoft Entra ID, allowing workloads to authenticate
+     without storing long-lived client secrets.
+
+Q12. Which is better: System-Assigned or User-Assigned?
+     Use System-Assigned when identity lifecycle should follow
+     one Azure resource.
+     Use User-Assigned when the identity needs to be reused
+     across multiple Azure resources.
+
+
+============================================================
+END OF NOTES
+============================================================

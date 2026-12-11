@@ -1,0 +1,204 @@
+
+============================================================
+       AKS - CHANGING VM SIZE OF AN EXISTING NODE POOL
+============================================================
+
+1. WHY DO WE NEED TO CHANGE VM SIZE?
+------------------------------------------------------------
+- Every Node Pool has a VM size configuration.
+- VM size defines the CPU and RAM capacity of Worker Nodes.
+- When application workload increases, existing VM capacity
+  may become insufficient.
+
+Example:
+  OLD NODE POOL:
+    VM Size = Standard_D2s_v5
+    CPU     = 2 vCPU
+    RAM     = 8 GB
+
+  REQUIRED:
+    VM Size = Standard_D4s_v5
+    CPU     = 4 vCPU
+    RAM     = 16 GB
+
+2. WHY DO WE CREATE A NEW NODE POOL?
+------------------------------------------------------------
+- In traditional VMSS-based AKS Node Pools, changing the VM
+  size directly is not the standard supported approach.
+- VM size is part of the Node Pool configuration.
+- The recommended migration approach is:
+    1. Create a new Node Pool with the required VM size.
+    2. Cordon existing Worker Nodes.
+    3. Drain existing Worker Nodes.
+    4. Verify workloads on new Worker Nodes.
+    5. Delete the old Node Pool.
+
+3. UNDERSTAND THE MIGRATION FLOW
+------------------------------------------------------------
+  AKS CLUSTER
+      |
+      +---------------------------+
+      |                           |
+      v                           v
+  OLD NODE POOL               NEW NODE POOL
+  apppool                     apppool-v2
+      |                           |
+  Standard_D2s_v5             Standard_D4s_v5
+  2 vCPU / 8 GB RAM           4 vCPU / 16 GB RAM
+      |                           |
+  Old Worker VMs              New Worker VMs
+      |                           |
+  Existing Pods               New Pods
+      |                           |
+      +------------+--------------+
+                   |
+             Migration Complete
+                   |
+                   v
+             Delete Old Pool
+
+4. CORDON AND DRAIN
+------------------------------------------------------------
+CORDON:
+- Marks a Worker Node as unschedulable.
+- Kubernetes will not schedule new Pods on that node.
+- Existing Pods continue running.
+
+Command:
+  kubectl cordon <old-node-name>
+
+DRAIN:
+- Evicts existing Pods from a Worker Node.
+- Kubernetes attempts to schedule those Pods on other
+  suitable and available Worker Nodes.
+
+Command:
+  kubectl drain <old-node-name> --ignore-daemonsets
+
+IMPORTANT:
+- Cordon = Stop scheduling new Pods.
+- Drain  = Evict existing Pods.
+- Drain does not guarantee every Pod will move successfully.
+- Check available capacity, PodDisruptionBudgets (PDB),
+  storage and scheduling constraints before draining.
+- DaemonSet Pods are not evicted by the above drain command.
+
+5. ACTUAL MIGRATION STEPS
+------------------------------------------------------------
+STEP 1: CREATE NEW NODE POOL
+  - Create apppool-v2.
+  - Select the required VM SKU.
+  - Configure node count, OS and other required settings.
+
+STEP 2: VERIFY NEW NODES
+  kubectl get nodes
+
+STEP 3: CORDON OLD NODES
+  kubectl cordon <old-node-name>
+
+STEP 4: DRAIN OLD NODES
+  kubectl drain <old-node-name> --ignore-daemonsets
+
+STEP 5: VERIFY APPLICATION PODS
+  kubectl get pods -o wide
+  kubectl get nodes
+
+  - Check whether Frontend and Backend Pods are running
+    successfully on the new Worker Nodes.
+
+STEP 6: DELETE OLD NODE POOL
+  - After successful migration and verification,
+    delete the old Node Pool through AKS.
+
+NOTE:
+- Deleting a Node Pool does not automatically perform
+  a safe drain. Drain and verify workloads first.
+
+6. COST IMPACT DURING MIGRATION
+------------------------------------------------------------
+DURING MIGRATION:
+  OLD NODE POOL = Running = Cost
+  NEW NODE POOL = Running = Cost
+
+  Both Node Pools temporarily run together.
+  Therefore, additional VM costs may occur.
+
+AFTER MIGRATION:
+  OLD NODE POOL = Deleted
+  NEW NODE POOL = Running
+
+  Only the new Node Pool continues running.
+
+7. IMPORTANT 2026 UPDATE - VMSS RESIZE IN PLACE
+------------------------------------------------------------
+- Microsoft Learn now documents an in-place VM size
+  resize feature for VMSS-based AKS Node Pools.
+- This feature is currently in PREVIEW.
+- It performs a rolling replacement of old nodes
+  with new nodes using the target VM size.
+
+Azure CLI example:
+  az aks nodepool update \
+    --resource-group myResourceGroup \
+    --cluster-name myAKSCluster \
+    --name apppool \
+    --node-vm-size Standard_D4s_v5
+
+HOW IT WORKS:
+  1. AKS creates replacement nodes with the new VM size.
+  2. AKS cordons and drains old nodes.
+  3. AKS deletes old nodes.
+
+IMPORTANT:
+- Preview features are not recommended for production use.
+- Requires the documented preview prerequisites.
+- Requires sufficient VM capacity and subnet IP addresses
+  for temporary replacement nodes.
+- PodDisruptionBudgets must allow safe Pod eviction.
+
+8. DIFFERENCE: VMSS vs VIRTUAL MACHINES NODE POOLS
+------------------------------------------------------------
+VMSS-BASED NODE POOL:
+  - Traditional AKS compute model.
+  - Nodes in a pool use the same VM size.
+  - Recommended resize approach: create a new pool
+    and migrate workloads.
+  - In-place resize is currently a preview feature.
+
+VIRTUAL MACHINES NODE POOL:
+  - Supports different VM size scale profiles.
+  - VM sizes can be updated through supported scale-profile
+    operations.
+  - Has different capabilities and limitations from VMSS pools.
+
+============================================================
+INTERVIEW QUICK REVISION
+============================================================
+
+Q1. Can we directly change VM size in an existing VMSS
+    based AKS Node Pool?
+    Traditionally, we create a new Node Pool with the required
+    VM size and migrate workloads. An in-place resize feature
+    is now available in preview.
+
+Q2. What is Cordon?
+    Prevents new Pods from being scheduled on a Worker Node.
+
+Q3. What is Drain?
+    Evicts existing Pods from a Worker Node so they can be
+    rescheduled on other suitable nodes.
+
+Q4. Why do we temporarily run two Node Pools?
+    To migrate workloads safely from old VM capacity
+    to new VM capacity.
+
+Q5. Does migration create additional cost?
+    Yes. Both old and new Worker Node VMs may run
+    simultaneously during migration.
+
+Q6. Does deleting a Node Pool automatically migrate Pods?
+    No. Plan and perform workload migration before deleting
+    the old Node Pool.
+
+============================================================
+```

@@ -1,0 +1,772 @@
+================================================================================
+           AZURE DEVOPS (ADO) YAML vs GITHUB ACTIONS YAML
+================================================================================
+
+1. FILE LOCATION / FILE NAME
+--------------------------------------------------------------------------------
+   ADO:
+      azure-pipelines.yml
+      Location: Usually repository root (can be configured).
+
+   GITHUB ACTIONS:
+      .github/workflows/<workflow-name>.yml
+      Location: Mandatory .github/workflows directory.
+
+
+2. PIPELINE / WORKFLOW NAME
+--------------------------------------------------------------------------------
+   ADO:
+      name: Terraform-CI-CD
+
+   GITHUB ACTIONS:
+      name: Terraform-CI-CD
+
+   Purpose: Defines the pipeline/workflow name.
+
+
+3. TRIGGER
+--------------------------------------------------------------------------------
+   ADO:
+      trigger:
+        branches:
+          include:
+            - main
+            - feature/*
+
+   GITHUB ACTIONS:
+      on:
+        push:
+          branches:
+            - main
+            - feature/**
+
+   Purpose: Defines which branch push events trigger execution.
+
+
+4. PULL REQUEST TRIGGER
+--------------------------------------------------------------------------------
+   ADO:
+      pr:
+        branches:
+          include:
+            - main
+
+   GITHUB ACTIONS:
+      on:
+        pull_request:
+          branches:
+            - main
+
+   Purpose: Triggers pipeline/workflow when a PR targets main.
+
+   NOTE:
+      ADO uses 'pr'.
+      GitHub Actions uses 'pull_request'.
+
+
+5. MANUAL TRIGGER
+--------------------------------------------------------------------------------
+   ADO:
+      trigger: none
+
+      Manual execution through Run Pipeline.
+
+   GITHUB ACTIONS:
+      on:
+        workflow_dispatch:
+
+      Manual execution through Run Workflow.
+
+   Difference:
+      GitHub Actions uses workflow_dispatch.
+      ADO uses trigger: none to disable automatic CI triggering.
+
+
+6. VARIABLES
+--------------------------------------------------------------------------------
+   ADO:
+      variables:
+        - name: environment
+          value: dev
+
+        - name: location
+          value: centralindia
+
+   Reference:
+      $(environment)
+      $(location)
+
+   GITHUB ACTIONS:
+      env:
+        ENVIRONMENT: dev
+        LOCATION: centralindia
+
+   Reference:
+      ${{ env.ENVIRONMENT }}
+      ${{ env.LOCATION }}
+
+   Difference:
+      ADO uses variables: for pipeline variables.
+      GitHub Actions commonly uses env: for environment variables.
+
+      IMPORTANT:
+      GitHub Actions also supports vars context for repository,
+      organization and environment-level configuration variables.
+
+
+7. PARAMETERS
+--------------------------------------------------------------------------------
+   ADO:
+      parameters:
+        - name: environment
+          type: string
+          default: dev
+          values:
+            - dev
+            - qa
+            - prod
+
+   Reference:
+      ${{ parameters.environment }}
+
+   GITHUB ACTIONS:
+      on:
+        workflow_dispatch:
+          inputs:
+            environment:
+              description: Select environment
+              type: choice
+              options:
+                - dev
+                - qa
+                - prod
+              default: dev
+
+   Reference:
+      ${{ inputs.environment }}
+
+   Difference:
+      ADO supports typed runtime parameters and template parameters.
+      GitHub Actions uses workflow_dispatch inputs for manual execution
+      and workflow_call inputs for reusable workflows.
+
+      ADO parameter types include:
+         string, number, boolean, object, step, job, stage, etc.
+
+      GitHub Actions workflow inputs include:
+         string, boolean, choice, environment, number.
+
+
+8. AGENT / RUNNER
+--------------------------------------------------------------------------------
+   ADO:
+      pool:
+        vmImage: ubuntu-latest
+
+      OR
+
+      pool:
+        name: CloudNivara-SelfHosted
+
+   GITHUB ACTIONS:
+      runs-on: ubuntu-latest
+
+      OR
+
+      runs-on: self-hosted
+
+   Purpose: Specifies the machine on which the job executes.
+
+   Difference:
+      ADO uses 'pool'.
+      GitHub Actions uses 'runs-on'.
+
+
+9. STAGES
+--------------------------------------------------------------------------------
+   ADO:
+      stages:
+        - stage: Build
+          jobs:
+            - job: BuildJob
+
+   GITHUB ACTIONS:
+      No direct stage-level keyword.
+
+      jobs:
+        build:
+          steps:
+            - run: echo Building
+
+        deploy:
+          needs: build
+          steps:
+            - run: echo Deploying
+
+   Difference:
+      ADO has explicit stages and jobs.
+      GitHub Actions primarily uses jobs and job dependencies.
+
+      GitHub Actions can use environments for deployment organization,
+      but environments are not equivalent to ADO stages.
+
+
+10. JOBS
+--------------------------------------------------------------------------------
+   ADO:
+      jobs:
+        - job: TerraformPlan
+          displayName: Terraform Plan
+
+   GITHUB ACTIONS:
+      jobs:
+        terraform-plan:
+          name: Terraform Plan
+
+   Purpose: Defines a logical unit of work executed by an agent/runner.
+
+
+11. JOB DEPENDENCIES
+--------------------------------------------------------------------------------
+   ADO:
+      dependsOn: Build
+
+   GITHUB ACTIONS:
+      needs: build
+
+   Purpose: Defines job execution dependency.
+
+   Example:
+      ADO:
+         Job B dependsOn Job A.
+
+      GITHUB:
+         Job B needs Job A.
+
+
+12. STEPS
+--------------------------------------------------------------------------------
+   ADO:
+      steps:
+        - script: echo "Hello"
+
+   GITHUB ACTIONS:
+      steps:
+        - run: echo "Hello"
+
+   Purpose: Defines individual commands/tasks inside a job.
+
+
+13. SCRIPT EXECUTION
+--------------------------------------------------------------------------------
+   ADO:
+      - script: echo "Hello"
+
+      - bash: echo "Hello"
+
+      - powershell: Write-Host "Hello"
+
+      - pwsh: Write-Host "Hello"
+
+   GITHUB ACTIONS:
+      - run: echo "Hello"
+
+      - shell: bash
+
+      - run: Write-Host "Hello"
+        shell: pwsh
+
+   Difference:
+      ADO provides script, bash, powershell and pwsh step keywords.
+      GitHub Actions uses run with an optional shell property.
+
+
+14. TASK / ACTION EXECUTION
+--------------------------------------------------------------------------------
+   ADO:
+      - task: TerraformTaskV4@4
+        inputs:
+          provider: azurerm
+
+   GITHUB ACTIONS:
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.6
+
+   Difference:
+      ADO uses 'task' to execute Azure DevOps tasks.
+      GitHub Actions uses 'uses' to execute reusable Actions.
+
+      NOTE:
+      'with' is also available in ADO task inputs, but its structure
+      is different from GitHub Actions.
+
+
+15. TASK INPUTS / ACTION INPUTS
+--------------------------------------------------------------------------------
+   ADO:
+      - task: TerraformTaskV4@4
+        inputs:
+          command: plan
+          workingDirectory: $(System.DefaultWorkingDirectory)
+
+   GITHUB ACTIONS:
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.6
+
+   Difference:
+      ADO uses 'inputs' under task.
+      GitHub Actions uses 'with' under uses.
+
+
+16. CONDITIONS
+--------------------------------------------------------------------------------
+   ADO:
+      condition: and(
+        succeeded(),
+        startsWith(variables['Build.SourceBranch'], 'refs/heads/feature/')
+      )
+
+   GITHUB ACTIONS:
+      if: startsWith(github.ref, 'refs/heads/feature/')
+
+   Difference:
+      ADO uses 'condition'.
+      GitHub Actions uses 'if'.
+
+      ADO:
+         succeeded()
+         failed()
+         always()
+         canceled()
+
+      GITHUB ACTIONS:
+         success()
+         failure()
+         always()
+         cancelled()
+
+      IMPORTANT:
+      ADO succeeded() is commonly used to ensure previous dependencies
+      succeeded. GitHub Actions also applies success() by default.
+
+
+17. EXPRESSIONS / VARIABLE REFERENCE
+--------------------------------------------------------------------------------
+   ADO:
+      $(variable)                    = Macro syntax
+      ${{ parameters.variable }}     = Template expression
+      $[variables.variable]          = Runtime expression
+
+   GITHUB ACTIONS:
+      ${{ env.VARIABLE }}            = Environment variable
+      ${{ vars.VARIABLE }}           = Configuration variable
+      ${{ secrets.SECRET }}          = Secret
+      ${{ github.ref }}              = GitHub context
+      ${{ inputs.VARIABLE }}         = Workflow input
+      ${{ needs.job.outputs.VALUE }} = Job output
+
+   IMPORTANT:
+      Similar-looking syntax does not mean identical evaluation behavior.
+
+
+18. SECRET VARIABLES
+--------------------------------------------------------------------------------
+   ADO:
+      variables:
+        - group: VG-CloudNivara-KeyVault
+
+      Reference:
+         $(CLIENT_ID)
+         $(CLIENT_SECRET)
+
+   GITHUB ACTIONS:
+      env:
+        CLIENT_ID: ${{ secrets.CLIENT_ID }}
+        CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+
+      Reference:
+         ${{ secrets.CLIENT_ID }}
+         ${{ secrets.CLIENT_SECRET }}
+
+   Difference:
+      ADO commonly integrates Variable Groups with Azure Key Vault.
+      GitHub Actions uses repository, organization and environment secrets.
+
+
+19. ENVIRONMENT VARIABLES
+--------------------------------------------------------------------------------
+   ADO:
+      - script: terraform plan
+        env:
+          ARM_CLIENT_ID: $(CLIENT_ID)
+          ARM_TENANT_ID: $(TENANT_ID)
+
+   GITHUB ACTIONS:
+      - name: Terraform Plan
+        run: terraform plan
+        env:
+          ARM_CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          ARM_TENANT_ID: ${{ secrets.TENANT_ID }}
+
+   Purpose: Passes environment variables to a particular step.
+
+
+20. OUTPUT VARIABLES
+--------------------------------------------------------------------------------
+   ADO:
+      - bash: echo "##vso[task.setvariable variable=VERSION]1.0"
+
+      Reference:
+         $(VERSION)
+
+   GITHUB ACTIONS:
+      - id: version
+        run: echo "version=1.0" >> "$GITHUB_OUTPUT"
+
+      Reference:
+         ${{ steps.version.outputs.version }}
+
+   Difference:
+      ADO uses logging commands to set pipeline variables.
+      GitHub Actions uses GITHUB_OUTPUT to set step outputs.
+
+
+21. JOB OUTPUTS
+--------------------------------------------------------------------------------
+   ADO:
+      jobs:
+        - job: Build
+          steps:
+            - bash: echo "##vso[task.setvariable variable=VERSION;isOutput=true]1.0"
+              name: SetVersion
+
+        - job: Deploy
+          dependsOn: Build
+          variables:
+            VERSION: $[ dependencies.Build.outputs['SetVersion.VERSION'] ]
+
+   GITHUB ACTIONS:
+      jobs:
+        build:
+          runs-on: ubuntu-latest
+          outputs:
+            version: ${{ steps.version.outputs.version }}
+          steps:
+            - id: version
+              run: echo "version=1.0" >> "$GITHUB_OUTPUT"
+
+        deploy:
+          needs: build
+          steps:
+            - run: echo "${{ needs.build.outputs.version }}"
+
+   Purpose: Passes values from one job to another.
+
+
+22. MATRIX STRATEGY
+--------------------------------------------------------------------------------
+   ADO:
+      strategy:
+        matrix:
+          Dev:
+            environment: dev
+          QA:
+            environment: qa
+
+   GITHUB ACTIONS:
+      strategy:
+        matrix:
+          environment: [dev, qa]
+
+   Purpose: Runs multiple job variations using different configurations.
+
+
+23. TIMEOUT
+--------------------------------------------------------------------------------
+   ADO:
+      timeoutInMinutes: 30
+
+   GITHUB ACTIONS:
+      timeout-minutes: 30
+
+   Purpose: Defines the maximum execution time for a job.
+
+
+24. RETRY ON FAILURE
+--------------------------------------------------------------------------------
+   ADO:
+      retryCountOnTaskFailure: 2
+
+      Supported at task/step level.
+
+   GITHUB ACTIONS:
+      No direct equivalent keyword for automatic step retry.
+
+      Usually implemented using a retry action or shell script.
+
+
+25. CONTINUE ON ERROR
+--------------------------------------------------------------------------------
+   ADO:
+      continueOnError: true
+
+   GITHUB ACTIONS:
+      continue-on-error: true
+
+   Purpose: Allows execution to continue even if the step/job fails.
+
+
+26. PARALLEL EXECUTION
+--------------------------------------------------------------------------------
+   ADO:
+      jobs:
+        - job: Build
+        - job: Test
+
+      By default, independent jobs can run in parallel.
+
+   GITHUB ACTIONS:
+      jobs:
+        build:
+          runs-on: ubuntu-latest
+        test:
+          runs-on: ubuntu-latest
+
+      By default, independent jobs can run in parallel.
+
+   Dependency control:
+      ADO: dependsOn
+      GITHUB: needs
+
+
+27. DEPLOYMENT ENVIRONMENT
+--------------------------------------------------------------------------------
+   ADO:
+      - deployment: DeployToProd
+        environment: Production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: echo Deploying
+
+   GITHUB ACTIONS:
+      jobs:
+        deploy:
+          runs-on: ubuntu-latest
+          environment: Production
+          steps:
+            - run: echo Deploying
+
+   Difference:
+      ADO uses deployment jobs with deployment strategies.
+      GitHub Actions uses environment under a job.
+
+      Both support environment-related deployment controls and approvals,
+      but their configuration mechanisms differ.
+
+
+28. CHECKOUT SOURCE CODE
+--------------------------------------------------------------------------------
+   ADO:
+      steps:
+        - checkout: self
+
+   GITHUB ACTIONS:
+      steps:
+        - uses: actions/checkout@v4
+
+   Purpose: Checks out repository source code.
+
+
+29. ARTIFACT PUBLISHING
+--------------------------------------------------------------------------------
+   ADO:
+      - publish: $(Build.ArtifactStagingDirectory)
+        artifact: drop
+
+   GITHUB ACTIONS:
+      - uses: actions/upload-artifact@v4
+        with:
+          name: drop
+          path: ./build
+
+   Purpose: Publishes build outputs as pipeline artifacts.
+
+
+30. ARTIFACT DOWNLOADING
+--------------------------------------------------------------------------------
+   ADO:
+      - download: current
+        artifact: drop
+
+   GITHUB ACTIONS:
+      - uses: actions/download-artifact@v4
+        with:
+          name: drop
+
+   Purpose: Downloads previously published artifacts.
+
+
+31. REUSABLE PIPELINES / TEMPLATES
+--------------------------------------------------------------------------------
+   ADO:
+      - template: templates/terraform-plan.yml
+        parameters:
+          environment: dev
+
+   GITHUB ACTIONS:
+      jobs:
+        terraform:
+          uses: ./.github/workflows/terraform.yml
+          with:
+            environment: dev
+
+   Difference:
+      ADO supports templates for stages, jobs, steps and variables.
+      GitHub Actions supports reusable workflows and composite actions.
+
+
+32. PIPELINE RESOURCES / WORKFLOW DEPENDENCIES
+--------------------------------------------------------------------------------
+   ADO:
+      resources:
+        pipelines:
+          - pipeline: BuildPipeline
+            source: Build-CI
+            trigger: true
+
+   GITHUB ACTIONS:
+      on:
+        workflow_run:
+          workflows: ["Build-CI"]
+          types:
+            - completed
+
+   Purpose: Allows one pipeline/workflow to be triggered by another.
+
+   NOTE:
+      These are not exact equivalents. Their triggering and artifact
+      consumption mechanisms differ.
+
+
+33. CANCELLATION / CONCURRENCY
+--------------------------------------------------------------------------------
+   ADO:
+      trigger:
+        batch: true
+
+      Also supports stage/job cancellation and exclusive locks.
+
+   GITHUB ACTIONS:
+      concurrency:
+        group: terraform-${{ github.ref }}
+        cancel-in-progress: true
+
+   Purpose:
+      GitHub Actions concurrency controls overlapping workflow/job runs.
+      ADO batch controls CI trigger batching; it is not an exact equivalent.
+
+
+34. SCHEDULED TRIGGER
+--------------------------------------------------------------------------------
+   ADO:
+      schedules:
+        - cron: "0 2 * * *"
+          branches:
+            include:
+              - main
+          always: true
+
+   GITHUB ACTIONS:
+      on:
+        schedule:
+          - cron: "0 2 * * *"
+
+   Purpose: Executes pipeline/workflow on a scheduled basis.
+
+
+================================================================================
+                    MOST IMPORTANT KEYWORD MAPPING
+================================================================================
+
+   ADO                         GITHUB ACTIONS
+   ----------------------------------------------------------------
+   azure-pipelines.yml         .github/workflows/*.yml
+   trigger                     on.push
+   pr                          on.pull_request
+   trigger: none               workflow_dispatch (manual trigger)
+   parameters                  inputs / reusable workflow inputs
+   variables                   env / vars
+   pool                        runs-on
+   stages                      No direct equivalent
+   jobs                        jobs
+   job                         job_id
+   dependsOn                   needs
+   steps                       steps
+   script                      run
+   bash                        run + shell: bash
+   powershell                  run + shell: powershell
+   task                        uses (for Actions)
+   inputs                      with (for Actions)
+   condition                   if
+   succeeded()                 success()
+   failed()                    failure()
+   always()                    always()
+   canceled()                  cancelled()
+   timeoutInMinutes            timeout-minutes
+   continueOnError             continue-on-error
+   strategy.matrix             strategy.matrix
+   checkout: self              actions/checkout
+   deployment job              job + environment
+   environment                 environment
+   isOutput=true               GITHUB_OUTPUT + job outputs
+   publish                     actions/upload-artifact
+   download                    actions/download-artifact
+   template                    reusable workflow / composite action
+   schedules                   on.schedule
+   resources.pipelines         workflow_run (partial equivalent)
+   retryCountOnTaskFailure     No direct equivalent
+   Variable Group              Repository/Environment Variables & Secrets
+   Service Connection          Credentials + OIDC / Secrets (not exact)
+   Agent Pool                  Runner group / self-hosted runner labels
+
+================================================================================
+                       IMPORTANT INTERVIEW POINTS
+================================================================================
+
+1. ADO has an explicit STAGES -> JOBS -> STEPS hierarchy.
+   GitHub Actions primarily has WORKFLOWS -> JOBS -> STEPS.
+
+2. ADO uses 'pool' to select an agent.
+   GitHub Actions uses 'runs-on' to select a runner.
+
+3. ADO uses 'condition' for conditional execution.
+   GitHub Actions uses 'if'.
+
+4. ADO uses 'dependsOn' for job dependencies.
+   GitHub Actions uses 'needs'.
+
+5. ADO uses 'parameters' for typed runtime and template parameters.
+   GitHub Actions uses 'inputs' for workflow inputs.
+
+6. ADO uses 'task' and its 'inputs' to execute pipeline tasks.
+   GitHub Actions uses 'uses' and 'with' to execute Actions.
+
+7. ADO uses $(VARIABLE) for macro variable references.
+   GitHub Actions uses ${{ env.VARIABLE }} for expression references.
+
+8. ADO uses Variable Groups and Key Vault integration.
+   GitHub Actions uses Secrets and Variables at repository,
+   organization and environment levels.
+
+9. ADO has deployment jobs and explicit deployment strategies.
+   GitHub Actions uses jobs with environment and deployment protection rules.
+
+10. Both support self-hosted execution:
+       ADO             -> Self-hosted Agent
+       GitHub Actions  -> Self-hosted Runner
+
+================================================================================

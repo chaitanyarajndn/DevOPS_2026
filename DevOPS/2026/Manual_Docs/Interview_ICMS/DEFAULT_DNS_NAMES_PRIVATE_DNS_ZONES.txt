@@ -1,0 +1,140 @@
+AZURE PAAS SERVICES – DEFAULT DNS NAMES & PRIVATE DNS ZONES
+===========================================================
+
+1. COMPUTE & WEB
+-----------------------------------------------------------
+PAAS SERVICE                         DEFAULT DNS SUFFIX
+-----------------------------------------------------------
+Azure App Service                    azurewebsites.net
+Azure Function App                   azurewebsites.net
+Azure Static Web Apps                azurestaticapps.net
+Azure Container Apps                 azurecontainerapps.io
+Azure API Management                 azure-api.net
+Azure Kubernetes Service (API)       azmk8s.io
+
+2. DATABASE SERVICES
+-----------------------------------------------------------
+PAAS SERVICE                         DEFAULT DNS SUFFIX
+-----------------------------------------------------------
+Azure SQL Database                   database.windows.net
+Azure SQL Managed Instance           database.windows.net
+Azure Cosmos DB                      documents.azure.com
+Azure Database for MySQL             mysql.database.azure.com
+Azure Database for PostgreSQL        postgres.database.azure.com
+Azure Cache for Redis                redis.cache.windows.net
+
+3. STORAGE SERVICES
+-----------------------------------------------------------
+PAAS SERVICE                         DEFAULT DNS SUFFIX
+-----------------------------------------------------------
+Azure Blob Storage                   blob.core.windows.net
+Azure File Storage                   file.core.windows.net
+Azure Queue Storage                  queue.core.windows.net
+Azure Table Storage                  table.core.windows.net
+Azure Data Lake Storage (DFS)        dfs.core.windows.net
+
+4. SECURITY & IDENTITY
+-----------------------------------------------------------
+PAAS SERVICE                         DEFAULT DNS SUFFIX
+-----------------------------------------------------------
+Azure Key Vault                      vault.azure.net
+Azure Managed HSM                    managedhsm.azure.net
+
+5. CONTAINER SERVICES
+-----------------------------------------------------------
+PAAS SERVICE                         DEFAULT DNS SUFFIX
+-----------------------------------------------------------
+Azure Container Registry (ACR)       azurecr.io
+
+6. MESSAGING & INTEGRATION
+-----------------------------------------------------------
+PAAS SERVICE                         DEFAULT DNS SUFFIX
+-----------------------------------------------------------
+Azure Service Bus                   servicebus.windows.net
+Azure Event Hubs                    servicebus.windows.net
+Azure Event Grid                    eventgrid.azure.net
+Azure Relay                         servicebus.windows.net
+Azure Data Factory                  datafactory.azure.net
+
+7. MONITORING & ANALYTICS
+-----------------------------------------------------------
+PAAS SERVICE                         DEFAULT DNS SUFFIX
+-----------------------------------------------------------
+Azure Data Explorer                 kusto.windows.net
+Azure Synapse Analytics             sql.azuresynapse.net
+Azure Synapse Development Endpoint  dev.azuresynapse.net
+Azure AI Services                   cognitiveservices.azure.com
+Azure OpenAI                        openai.azure.com
+
+
+===========================================================
+PRIVATE ENDPOINT DNS ZONES (IMPORTANT FOR INTERVIEWS)
+===========================================================
+
+PAAS SERVICE                         PRIVATE DNS ZONE
+-----------------------------------------------------------
+Azure App Service                   privatelink.azurewebsites.net
+Azure Function App                  privatelink.azurewebsites.net
+Azure SQL Database                  privatelink.database.windows.net
+Azure Cosmos DB                     privatelink.documents.azure.com
+Azure Blob Storage                  privatelink.blob.core.windows.net
+Azure File Storage                  privatelink.file.core.windows.net
+Azure Queue Storage                 privatelink.queue.core.windows.net
+Azure Table Storage                 privatelink.table.core.windows.net
+Azure Data Lake Storage             privatelink.dfs.core.windows.net
+Azure Key Vault                     privatelink.vaultcore.azure.net
+Azure Container Registry            privatelink.azurecr.io
+Azure Service Bus                   privatelink.servicebus.windows.net
+Azure Event Hubs                    privatelink.servicebus.windows.net
+Azure Data Factory                  privatelink.datafactory.azure.net
+Azure Synapse SQL                   privatelink.sql.azuresynapse.net
+Azure Cosmos DB (SQL API)           privatelink.documents.azure.com
+Azure Azure AI Services             privatelink.cognitiveservices.azure.com
+Azure OpenAI                        privatelink.openai.azure.com
+Azure Container Apps                privatelink.<region>.azurecontainerapps.io
+
+
+===========================================================
+IMPORTANT INTERVIEW POINTS
+===========================================================
+
+1. Default DNS:
+   Used to access Azure PaaS services through their normal
+   service endpoints.
+
+2. Private DNS Zone:
+   Used with Private Endpoint to resolve Azure PaaS
+   service names to private IP addresses.
+
+3. Private Endpoint:
+   Creates a network interface with a private IP inside
+   your VNet.
+
+4. Service Endpoint:
+   DNS name remains the same and resolves to the public IP.
+   It does not create a private IP for the PaaS service.
+
+5. Example – Azure SQL Database:
+
+   Normal DNS:
+   servername.database.windows.net
+
+   Private DNS Zone:
+   privatelink.database.windows.net
+
+   DNS resolution:
+   servername.database.windows.net
+                 |
+                 v
+   servername.privatelink.database.windows.net
+                 |
+                 v
+           Private IP
+                 |
+                 v
+         Azure SQL Database
+
+
+MICROSOFT DOCUMENTATION:
+Private Endpoint DNS zone mapping:
+https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns

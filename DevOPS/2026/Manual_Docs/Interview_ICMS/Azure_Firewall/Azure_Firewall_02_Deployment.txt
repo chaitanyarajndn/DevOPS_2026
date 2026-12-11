@@ -1,0 +1,434 @@
+============================================================
+SECTION 2: AZURE FIREWALL DEPLOYMENT
+============================================================
+
+1. WHAT IS AZURE FIREWALL DEPLOYMENT?
+-------------------------------------
+- Azure Firewall is a managed service, but we still need to deploy and configure it inside an Azure Virtual Network.
+- During deployment, we select the VNet, Firewall SKU, Firewall Subnet, Public IP and Firewall Policy.
+- In an enterprise environment, Azure Firewall is generally deployed inside a dedicated Hub VNet.
+- Application VMs, AKS clusters and other workloads are usually placed in separate Spoke VNets.
+- We connect Hub and Spoke VNets using VNet Peering.
+- Later, we configure User Defined Routes (UDRs) to send required traffic through the Firewall.
+- Important: Deploying Azure Firewall does NOT automatically send all VNet traffic through it. Routing must also be configured.
+
+Example:
+  Hub VNet:
+    - AzureFirewallSubnet
+    - Azure Firewall
+
+  Spoke VNet:
+    - Frontend Subnet
+    - Backend Subnet
+    - Database Subnet
+
+  Traffic flow:
+    Spoke VM → UDR → Azure Firewall → Destination
+
+2. AZURE FIREWALL SKUs – BASIC vs STANDARD vs PREMIUM
+-----------------------------------------------------
+Azure Firewall has three SKUs. Each SKU provides different security
+features and performance.
+
+A. BASIC
+- Designed for small and medium-sized environments.
+- Suitable for basic network and application-level filtering.
+- Supports throughput up to 250 Mbps.
+- Threat Intelligence is available in Alert mode only.
+- Does not support DNS Proxy or Web Categories.
+- Requires an additional AzureFirewallManagementSubnet.
+- Suitable for smaller workloads or development environments.
+
+B. STANDARD
+- Designed for enterprise production workloads.
+- Supports Layer 3 to Layer 7 traffic filtering.
+- Supports Threat Intelligence in Alert and Deny modes.
+- Supports DNS Proxy and Custom DNS.
+- Supports Web Category filtering.
+- Provides autoscaling with throughput up to 30 Gbps.
+- Common choice for enterprise network security requirements.
+
+C. PREMIUM
+- Designed for workloads requiring advanced security.
+- Includes all major Standard features.
+- Supports TLS Inspection.
+- Supports Intrusion Detection and Prevention System (IDPS).
+- Supports advanced URL filtering.
+- Provides throughput up to 100 Gbps.
+- Suitable for sensitive workloads with strict security requirements.
+
+QUICK COMPARISON:
+Feature                  BASIC       STANDARD       PREMIUM
+------------------------------------------------------------
+Throughput               250 Mbps    30 Gbps        100 Gbps
+Threat Intelligence      Alert       Alert/Deny     Alert/Deny
+DNS Proxy                No          Yes            Yes
+Web Categories           No          Yes            Yes
+TLS Inspection           No          No             Yes
+IDPS                     No          No             Yes
+Network Rules            Yes         Yes            Yes
+Application Rules        Yes         Yes            Yes
+SNAT / DNAT              Yes         Yes            Yes
+Built-in HA              Yes         Yes            Yes
+
+Interview Point:
+- Basic is for smaller environments.
+- Standard is a common choice for enterprise production workloads.
+- Premium is used when advanced inspection features are required.
+
+3. HOW TO CHOOSE THE RIGHT FIREWALL SKU?
+----------------------------------------
+Before selecting a SKU, check these requirements:
+
+- Workload size: How much traffic will pass through the Firewall?
+- Security requirements: Do we need basic filtering or advanced inspection?
+- Threat Intelligence: Do we need to block known malicious IPs and domains?
+- TLS Inspection: Do we need to inspect encrypted HTTPS traffic?
+- IDPS: Do we need to detect and prevent suspicious network activity?
+- Budget: Premium provides more features but also costs more.
+- Region availability: Check whether the selected SKU is available in the required Azure region.
+
+Practical Example:
+- Development environment with basic filtering → Basic.
+- Enterprise application with centralized traffic inspection → Standard.
+- Sensitive application requiring TLS inspection and IDPS → Premium.
+
+Interview Question:
+Q. Which SKU would you choose for an enterprise production environment?
+
+Answer:
+- I would first check the security and performance requirements.
+- If we need centralized traffic filtering, Threat Intelligence and DNS Proxy, Standard can be sufficient.
+- If the application requires TLS Inspection and IDPS, I would consider Premium.
+
+4. AZUREFIREWALLSUBNET – PURPOSE AND REQUIREMENTS
+-------------------------------------------------
+What is AzureFirewallSubnet?
+- It is a dedicated subnet inside a Virtual Network where Azure Firewall is deployed.
+- Azure Firewall requires this subnet to operate inside the VNet.
+- The subnet name must be exactly AzureFirewallSubnet.
+- Minimum subnet size is /26.
+- It provides IP addresses required by the Firewall service.
+- Do not place application VMs or other workloads inside this subnet.
+- Avoid associating workload route tables or subnet-level NSGs with this subnet.
+
+Example:
+  Hub VNet: 10.0.0.0/16
+
+  AzureFirewallSubnet: 10.0.1.0/26
+  AzureBastionSubnet:  10.0.2.0/26
+  GatewaySubnet:      10.0.3.0/27
+
+Important:
+- /26 is the minimum subnet size for Azure Firewall.
+- Azure Firewall needs a dedicated subnet.
+- Do not use a different subnet name.
+- The subnet must have sufficient available IP addresses.
+
+Interview Question:
+Q. Can we deploy Azure Firewall inside a normal workload subnet?
+
+Answer:
+No. Azure Firewall requires a dedicated subnet named AzureFirewallSubnet.
+We cannot deploy application VMs or other workloads in this subnet.
+
+5. WHY DOES AZURE FIREWALL NEED A DEDICATED SUBNET?
+---------------------------------------------------
+- Azure Firewall is a managed Azure service, not a normal VM that we deploy ourselves.
+- Azure manages its underlying infrastructure and network interfaces.
+- The dedicated subnet provides the required network space for the Firewall service.
+- Azure uses this subnet to manage Firewall networking and service operations.
+- Keeping it separate avoids mixing Firewall infrastructure with application workloads.
+- It also makes network design and troubleshooting easier.
+
+Important:
+- AzureFirewallSubnet is reserved for Azure Firewall.
+- Do not deploy other resources inside it.
+- Subnet-level NSGs are not required and are disabled to prevent service interruptions.
+- Do not treat AzureFirewallSubnet like a normal application subnet.
+
+6. FIREWALL PUBLIC IP – PURPOSE AND USAGE
+----------------------------------------
+What is the Public IP of Azure Firewall?
+- It is the external IP address used by Azure Firewall for internet-facing connectivity.
+- It can be used as the destination IP for inbound DNAT connections.
+- It is also used for outbound source NAT (SNAT) when Firewall handles outbound internet traffic.
+- External systems can identify the Firewall through its Public IP.
+- Azure Firewall requires at least one Public IP for normal deployment.
+- The Public IP must use Standard SKU and Static allocation.
+- We can associate multiple Public IP addresses with Azure Firewall when required.
+
+Example:
+  Azure Firewall Public IP: 20.50.10.10
+
+  Internet Client
+       |
+       | Connects to 20.50.10.10
+       |
+  Azure Firewall
+       |
+       | DNAT
+       |
+  Internal Application VM
+
+Important:
+- Public IP is the external-facing IP.
+- It is not the IP address used as the next hop in a UDR.
+- For UDR, we use the Firewall's Private IP.
+
+7. FIREWALL PRIVATE IP – PURPOSE AND USAGE
+------------------------------------------
+What is the Private IP of Azure Firewall?
+- It is the internal IP address assigned to Azure Firewall from AzureFirewallSubnet.
+- It is used for communication inside the Azure Virtual Network.
+- Spoke subnet route tables use this IP as the next hop.
+- When we configure a UDR, we select Virtual Appliance as the next hop type.
+- Then we enter the Firewall's Private IP as the next hop address.
+- This sends matching traffic from the workload subnet to Azure Firewall.
+
+Example:
+  Firewall Private IP: 10.0.1.4
+
+  Spoke VM: 10.1.1.10
+       |
+       | UDR
+       | Next Hop: Virtual Appliance
+       | Next Hop IP: 10.0.1.4
+       |
+  Azure Firewall
+       |
+       | Inspects traffic
+       |
+  Internet / Other Network
+
+IMPORTANT DIFFERENCE:
+Public IP:
+- Used for external connectivity.
+- Used for inbound DNAT and outbound SNAT.
+
+Private IP:
+- Used for internal network communication.
+- Used as the next hop in UDR.
+
+Interview Question:
+Q. Which Firewall IP do you use in a route table?
+
+Answer:
+I use the Firewall's Private IP as the next hop address with
+Virtual Appliance as the next hop type.
+
+8. DEPLOY AZURE FIREWALL IN HUB VNET
+------------------------------------
+Before deployment, prepare these resources:
+
+REQUIRED RESOURCES:
+1. Azure Subscription
+   - Required to create Azure resources.
+
+2. Resource Group
+   - Used to organize Firewall-related resources.
+
+3. Hub Virtual Network
+   - The central network where Firewall will be deployed.
+
+4. AzureFirewallSubnet
+   - Dedicated subnet with a minimum size of /26.
+
+5. Public IP Address
+   - Standard SKU with Static allocation.
+
+6. Azure Firewall
+   - The actual managed Firewall service.
+
+7. Firewall Policy
+   - Used to centrally manage Firewall rules and security settings.
+
+AZURE PORTAL DEPLOYMENT FLOW:
+-----------------------------
+Step 1: Create Resource Group
+- Open Azure Portal.
+- Search for Resource Groups.
+- Select Create.
+- Enter Resource Group name.
+- Select the required Region.
+- Click Review + Create.
+
+Step 2: Create Hub VNet
+- Search for Virtual Networks.
+- Select Create.
+- Enter VNet name and Region.
+- Configure the address space.
+- Create a subnet named AzureFirewallSubnet.
+- Allocate at least /26 address space.
+- Complete VNet creation.
+
+Example:
+  Hub VNet: 10.0.0.0/16
+  AzureFirewallSubnet: 10.0.1.0/26
+
+Step 3: Create Public IP
+- Search for Public IP Addresses.
+- Select Create.
+- Enter Public IP name.
+- Select the same Region as the Firewall.
+- SKU: Standard.
+- Assignment/allocation: Static.
+- Complete creation.
+
+Step 4: Create Firewall Policy
+- Search for Firewall Policies.
+- Select Create.
+- Enter Policy name.
+- Select the same Region.
+- Select the required Policy tier.
+- Complete creation.
+
+Note:
+Firewall Policy is the preferred method for managing Firewall rules.
+Classic rules are also available, but Policy provides centralized management.
+
+Step 5: Create Azure Firewall
+- Search for Firewalls.
+- Select Create.
+- Select Subscription.
+- Select Resource Group.
+- Enter Firewall name.
+- Select Region.
+- Select Firewall SKU (Basic / Standard / Premium).
+- Select Firewall Policy management.
+- Choose the existing Firewall Policy.
+- Select Use existing Virtual Network.
+- Choose the Hub VNet.
+- Select the Public IP address.
+- Review the configuration.
+- Click Create.
+
+Step 6: Verify Deployment
+- Open the Firewall resource.
+- Check its Provisioning State.
+- It should show Succeeded.
+- Open the Overview page.
+- Note the Private IP and Public IP addresses.
+- Verify the selected SKU and Firewall Policy.
+
+IMPORTANT:
+- Firewall and VNet should be in the same Azure region.
+- The Firewall must be deployed in AzureFirewallSubnet.
+- The Public IP must be Standard SKU and Static.
+- Note the Firewall Private IP because we will use it later in UDR configuration.
+
+9. VERIFY FIREWALL DEPLOYMENT AND BASIC CONFIGURATION
+-----------------------------------------------------
+After deployment, verify these items:
+
+1. Provisioning State
+   - Check whether the Firewall deployment completed successfully.
+
+2. Firewall SKU
+   - Confirm whether Basic, Standard or Premium was selected.
+
+3. Virtual Network
+   - Confirm that the correct Hub VNet is associated.
+
+4. Firewall Subnet
+   - Confirm that the Firewall is deployed in AzureFirewallSubnet.
+
+5. Private IP
+   - Note the internal IP address assigned to the Firewall.
+
+6. Public IP
+   - Confirm that the correct Public IP is associated.
+
+7. Firewall Policy
+   - Verify that the intended Firewall Policy is attached.
+
+8. Resource Health
+   - Check whether the Firewall resource is healthy.
+
+Important:
+Successful deployment does not mean traffic is already passing through
+the Firewall. We still need to configure Firewall rules and routing.
+
+10. COMMON DEPLOYMENT ISSUES AND TROUBLESHOOTING
+------------------------------------------------
+Issue 1: AzureFirewallSubnet does not exist.
+- Firewall deployment may fail because the required subnet is missing.
+- Create a subnet named exactly AzureFirewallSubnet.
+- Make sure its size is at least /26.
+
+Issue 2: Subnet address range is too small.
+- Azure Firewall requires a minimum /26 subnet.
+- Check the subnet address range and available IP addresses.
+- Increase the address space if required and possible.
+
+Issue 3: Public IP configuration error.
+- Azure Firewall requires a Standard SKU Public IP.
+- Use Static allocation.
+- Check that the Public IP is available and not incorrectly associated.
+
+Issue 4: Firewall deployment fails due to region mismatch.
+- Check whether the Firewall, VNet and Public IP are in compatible regions.
+- Use the same region for the deployment resources.
+
+Issue 5: Firewall deployment is successful but traffic is not passing.
+- Check whether Firewall rules allow the required traffic.
+- Check whether the workload subnet has the correct UDR.
+- Verify that the UDR next hop type is Virtual Appliance.
+- Verify that the next hop address is the Firewall Private IP.
+- Check VNet Peering and NSG rules.
+
+Issue 6: Firewall Policy is not attached.
+- Open the Firewall resource.
+- Check the Firewall Policy association.
+- Attach the correct policy if required.
+
+Issue 7: Firewall subnet has an incorrect configuration.
+- Check whether unrelated resources or workload route configurations
+  have been added to AzureFirewallSubnet.
+- Keep workload routing configuration on workload subnets.
+- Avoid subnet-level NSGs on AzureFirewallSubnet.
+
+============================================================
+INTERVIEW QUICK REVISION
+============================================================
+Q1. Where do we deploy Azure Firewall?
+    In a dedicated subnet named AzureFirewallSubnet inside a VNet.
+
+Q2. What is the minimum subnet size?
+    /26.
+
+Q3. Can we deploy Azure Firewall in a normal subnet?
+    No. It requires a dedicated AzureFirewallSubnet.
+
+Q4. Which Public IP SKU is required?
+    Standard SKU with Static allocation.
+
+Q5. What is the purpose of the Firewall Public IP?
+    It provides external connectivity and is used for DNAT and SNAT.
+
+Q6. What is the purpose of the Firewall Private IP?
+    It is used for internal communication and as the next hop in UDR.
+
+Q7. Which Firewall SKU is commonly used for enterprise production?
+    Standard is a common choice. Premium is used when advanced
+    inspection features such as TLS Inspection and IDPS are required.
+
+Q8. What is the purpose of Firewall Policy?
+    It centrally manages Firewall rules and security settings.
+
+Q9. Does deploying Azure Firewall automatically route traffic through it?
+    No. We need to configure routing using UDRs where required.
+
+Q10. Why do we deploy Firewall in Hub VNet?
+     To centrally inspect and control traffic from multiple Spoke VNets.
+
+Q11. Can we deploy multiple Public IPs on Azure Firewall?
+     Yes. Multiple Public IPs can be associated when required.
+
+Q12. What should we check if Firewall deployment fails?
+     Subnet name, subnet size, Public IP SKU, region and resource
+     configuration.
+
+============================================================
+END OF SECTION 2
+============================================================

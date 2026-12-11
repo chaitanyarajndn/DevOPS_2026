@@ -1,0 +1,338 @@
+================================================================================
+                 AZURE FIREWALL – TECHNICAL LEARNING NOTES
+                    CLOUD INFRASTRUCTURE / DEVOPS
+================================================================================
+
+1. WHAT IS AZURE FIREWALL?
+--------------------------
+- Azure Firewall is a managed, cloud-based network security service provided by Microsoft Azure. It protects Azure Virtual Networks (VNets) by inspecting and controlling incoming and outgoing network traffic.
+- It works as a centralized firewall through which we can allow or deny network traffic based on defined security rules.
+- It is a fully stateful firewall, which means it maintains information about active network connections and automatically handles their return traffic.
+- It supports Layer 3 (Network), Layer 4 (Transport) and Layer 7 (Application) traffic filtering, depending on the rule type and SKU.
+- It is deployed inside a dedicated subnet of a VNet and can be shared by multiple spoke VNets in a Hub and Spoke architecture.
+- Azure manages the underlying firewall infrastructure, availability and scaling. We manage its configuration, policies, rules and network routing.
+- Azure Firewall supports three SKUs: Basic, Standard and Premium.
+
+SKU = Stock Keeping Unit
+
+REAL-WORLD EXAMPLE:
+A company has 50 VMs distributed across 5 VNets. Instead of configuring separate firewall appliances for every VNet, the company deploys one Azure Firewall in a central Hub VNet and routes the required traffic from all Spoke VNets through it.
+
+IMPORTANT:
+Deploying Azure Firewall alone does not automatically force all VNet traffic through it. We must configure appropriate routing (UDR) to direct traffic through the firewall.
+
+2. WHY DO WE NEED AZURE FIREWALL?
+---------------------------------
+- Centralized Traffic Control: Control network traffic from multiple VNets through one central firewall.
+- Outbound Security: Restrict which websites, IP addresses and ports Azure VMs can access over the internet.
+- Inbound Security: Control incoming internet connections to internal Azure resources using DNAT rules.
+- Network Segmentation: Control communication between different VNets and network segments.
+- Threat Protection: Use Microsoft Threat Intelligence to detect or block connections to known malicious IP addresses and domains (depending on SKU and configuration).
+- Application Filtering: Allow or deny outbound access based on Fully Qualified Domain Names (FQDNs), such as www.microsoft.com.
+- Monitoring: Collect firewall traffic logs and integrate them with Azure Monitor and Log Analytics.
+- Centralized Management: Manage firewall policies and rules for multiple workloads from a central location.
+
+REAL-WORLD EXAMPLE:
+A company has Frontend, Backend and Database VMs in different Spoke VNets.
+Requirements:
+  Frontend VM  -> Backend VM : Allow TCP 8080
+  Backend VM   -> Database   : Allow TCP 5432
+  All VMs      -> Internet   : Only approved destinations
+  Internet     -> Internal VM: Block unless explicitly permitted
+
+Azure Firewall can centrally inspect and control these traffic flows.
+
+3. AZURE FIREWALL vs NETWORK SECURITY GROUP (NSG)
+--------------------------------------------------
+Both provide network traffic filtering, but their responsibilities and capabilities are different.
+
+AZURE FIREWALL:
+- Managed, centralized network security service.
+- Can inspect traffic at Layer 3, Layer 4 and Layer 7.
+- Supports Network Rules, Application Rules and DNAT Rules.
+- Supports FQDN-based application filtering.
+- Can inspect traffic across multiple VNets when traffic is routed through it.
+- Maintains centralized firewall policies and traffic logs.
+- Deployed in a dedicated AzureFirewallSubnet.
+
+NETWORK SECURITY GROUP (NSG):
+- Azure network security resource used to filter inbound and outbound traffic.
+- Can be associated with a Subnet or Network Interface Card (NIC).
+- Primarily operates at Layer 3 and Layer 4.
+- Filters traffic using source IP, destination IP, source port, destination port and protocol.
+- Supports Allow and Deny security rules.
+- Uses rule priorities to determine which rule is evaluated first.
+- Does not provide centralized FQDN-based application filtering like Azure Firewall.
+
+COMPARISON:
+Feature              Azure Firewall             NSG
+----------------------------------------------------------------
+Type                 Managed firewall service   Network security resource
+OSI Layers           L3, L4, L7                 Primarily L3, L4
+Deployment           Dedicated subnet           Subnet or NIC
+FQDN Filtering       Yes, Application Rules     No native FQDN rules
+Network Filtering    Yes                        Yes
+DNAT                 Yes                        No
+Centralized Control  Yes                        Not equivalent to Firewall
+Traffic Logs         Centralized firewall logs  NSG flow logs (separate setup)
+Stateful             Yes                        Yes
+
+IMPORTANT INTERVIEW POINT:
+Both Azure Firewall and NSG are stateful. Do not say that NSG is stateless.
+
+WHEN TO USE WHAT?
+- Use NSG for basic network-level filtering at subnet or NIC level.
+- Use Azure Firewall for centralized traffic inspection, application filtering, threat intelligence and controlled inbound/outbound connectivity.
+- In enterprise environments, both can be used together as multiple layers of network security.
+
+4. AZURE FIREWALL vs WEB APPLICATION FIREWALL (WAF)
+---------------------------------------------------
+Both protect network traffic, but they protect against different types of threats.
+
+AZURE FIREWALL:
+- Protects Azure network infrastructure and workloads.
+- Filters traffic using IP addresses, ports, protocols and application-level information.
+- Controls inbound, outbound and east-west network traffic.
+- Example: Allow VM access to a specific external website on TCP 443.
+- Example: Allow inbound TCP 443 to an internal VM using DNAT.
+
+WEB APPLICATION FIREWALL (WAF):
+- Protects web applications against common HTTP/HTTPS-based attacks.
+- Inspects web requests and identifies malicious application-layer traffic.
+- Helps protect applications against SQL Injection, Cross-Site Scripting (XSS) and other common web vulnerabilities.
+- Available with Azure Application Gateway and Azure Front Door.
+- Example: Block a malicious HTTP request containing a SQL injection payload.
+
+COMPARISON:
+Feature              Azure Firewall             WAF
+----------------------------------------------------------------
+Protection           Network / Workloads       Web Applications
+Primary Purpose      Network traffic control   HTTP/HTTPS security
+OSI Layer            L3, L4, L7                 Primarily L7
+SQL Injection        Not its primary purpose   Yes
+XSS Protection       Not its primary purpose   Yes
+Outbound Filtering   Yes                       Not its primary purpose
+Inbound Filtering    Yes                       Yes (web traffic)
+Common Usage         Network security          Web application security
+
+REAL-WORLD EXAMPLE:
+Internet User
+     |
+     v
+Azure Application Gateway + WAF
+     |
+     v
+Backend Application
+     |
+     v
+Azure Firewall (where the architecture routes traffic through it)
+     |
+     v
+Database / Other Network
+
+IMPORTANT:
+Azure Firewall and WAF are not replacements for each other. They solve different security requirements and can be used together.
+
+5. AZURE FIREWALL vs NAT GATEWAY
+---------------------------------
+Both can be involved in outbound internet connectivity, but their primary responsibilities are different.
+
+AZURE FIREWALL:
+- Provides network traffic inspection and filtering.
+- Allows or denies traffic based on configured rules.
+- Supports inbound DNAT and outbound SNAT.
+- Can restrict outbound connectivity to approved IPs, ports and FQDNs.
+- Provides centralized security monitoring and logging.
+
+AZURE NAT GATEWAY:
+- Provides outbound internet connectivity for private resources.
+- Performs Source Network Address Translation (SNAT).
+- Converts private source IP addresses into public IP addresses for internet communication.
+- Provides scalable SNAT port allocation.
+- Does not provide firewall security rules or traffic inspection.
+- Does not allow unsolicited inbound connections from the internet.
+
+COMPARISON:
+Feature              Azure Firewall             NAT Gateway
+----------------------------------------------------------------
+Primary Purpose      Security and Filtering     Outbound Connectivity
+Traffic Inspection   Yes                        No
+Network Rules        Yes                        No
+Application Rules    Yes                        No
+DNAT                 Yes                        No unsolicited inbound DNAT
+SNAT                 Yes                        Yes
+Public IP            Supported                  Supported
+Outbound Filtering   Yes                        No
+Centralized Security Yes                        No
+
+REAL-WORLD EXAMPLE:
+A company wants its VMs to access the internet, but only approved websites should be accessible.
+
+NAT Gateway:
+Provides outbound connectivity using its public IP. It does not decide which websites are allowed.
+
+Azure Firewall:
+Inspects outbound connections and allows or denies them according to configured rules.
+
+BOTH TOGETHER:
+Azure Firewall performs traffic inspection, while NAT Gateway can provide additional SNAT port capacity when associated with AzureFirewallSubnet. In this configuration, NAT Gateway handles SNAT for internet-bound firewall traffic without double NAT.
+
+INTERVIEW POINT:
+NAT Gateway = Outbound Connectivity + SNAT.
+Azure Firewall = Traffic Inspection + Filtering + NAT Capabilities.
+
+6. STATEFUL vs STATELESS FIREWALL
+----------------------------------
+STATEFUL FIREWALL:
+- Maintains information about active network connections.
+- Tracks connection state using information about the traffic flow.
+- Automatically allows legitimate return traffic for an established connection.
+- We generally do not need to create separate rules for response traffic.
+- Azure Firewall is a fully stateful firewall.
+
+STATELESS FIREWALL:
+- Does not maintain connection state between packets.
+- Evaluates packets independently against configured rules.
+- Does not automatically understand whether a packet belongs to an established connection.
+- Return traffic generally requires separate filtering rules.
+
+EXAMPLE:
+A VM initiates an outbound connection to an internet server.
+
+VM (10.1.1.4)  --->  Internet Server (Public IP)
+                       TCP 443
+
+The server sends a response back to the VM.
+
+Internet Server  --->  VM (10.1.1.4)
+                       Response Traffic
+
+STATEFUL:
+Firewall remembers the original connection and allows its legitimate return traffic.
+
+STATELESS:
+The filtering rules must independently permit the response traffic.
+
+IMPORTANT:
+Both Azure Firewall and NSG are stateful. This is a common interview question.
+
+7. INBOUND vs OUTBOUND TRAFFIC
+-------------------------------
+INBOUND TRAFFIC:
+- Traffic entering your Azure network or protected workload from an external source.
+- The source can be the internet, an on-premises network or another connected network.
+- Azure Firewall can control inbound internet traffic using DNAT rules.
+- Example: An internet user wants to access an internal web server through Firewall Public IP.
+
+TRAFFIC FLOW:
+Internet User
+      |
+      v
+Firewall Public IP
+      |
+      v
+DNAT Rule
+      |
+      v
+Internal VM (Private IP)
+
+OUTBOUND TRAFFIC:
+- Traffic leaving your Azure network or protected workload towards an external destination.
+- Commonly used when Azure VMs need to access websites, APIs or external services.
+- Azure Firewall can inspect and filter outbound traffic using Network and Application Rules.
+- Example: A Backend VM needs to download packages from an approved external repository.
+
+TRAFFIC FLOW:
+Internal VM
+     |
+     v
+UDR / Route Table
+     |
+     v
+Azure Firewall
+     |
+     v
+Internet
+
+IMPORTANT:
+Inbound and outbound are directional terms. Always identify the source, destination and network boundary before deciding whether traffic is inbound or outbound.
+
+8. NORTH-SOUTH vs EAST-WEST TRAFFIC
+------------------------------------
+NORTH-SOUTH TRAFFIC:
+- Traffic flowing between your Azure environment and external networks.
+- Common examples include internet traffic and communication with on-premises networks.
+- Includes both incoming and outgoing traffic.
+- Azure Firewall can inspect this traffic when the network routing directs it through the firewall.
+
+EXAMPLES:
+  Internet  ---> Azure VM       = Incoming North-South
+  Azure VM  ---> Internet       = Outgoing North-South
+  Azure VNet ---> On-Premises   = North-South / Hybrid Traffic
+
+EAST-WEST TRAFFIC:
+- Traffic flowing internally between Azure networks and connected private networks.
+- Includes communication between different VNets, Spoke VNets and on-premises networks connected through private connectivity.
+- Azure Firewall can inspect this traffic when it is routed through the firewall.
+
+EXAMPLES:
+  Spoke-1 VM ---> Spoke-2 VM    = East-West
+  Frontend   ---> Backend      = East-West
+  Backend    ---> Database     = East-West
+
+COMPARISON:
+Traffic Type    Meaning                       Example
+----------------------------------------------------------------
+North-South     Azure <-> External Networks   VM <-> Internet
+East-West       Internal Network Traffic      Spoke-1 <-> Spoke-2
+
+IMPORTANT:
+North-South and East-West describe the traffic path, not the firewall rule type.
+
+For example:
+- Internet to Azure VM = North-South + Inbound.
+- Azure VM to Internet = North-South + Outbound.
+- Spoke-1 to Spoke-2 = East-West + Internal Traffic.
+
+================================================================================
+INTERVIEW QUICK REVISION
+================================================================================
+Q1. What is Azure Firewall?
+Ans. A managed, stateful network security service used to centrally inspect and
+     filter network traffic in Azure.
+
+Q2. Is Azure Firewall stateful or stateless?
+Ans. Azure Firewall is fully stateful. It tracks active connections and allows
+     legitimate return traffic automatically.
+
+Q3. What is the difference between Azure Firewall and NSG?
+Ans. NSG provides basic Layer 3/4 traffic filtering at subnet or NIC level,
+     whereas Azure Firewall provides centralized Layer 3/4/7 traffic inspection
+     and filtering.
+
+Q4. What is the difference between Azure Firewall and WAF?
+Ans. Azure Firewall protects network traffic and workloads, whereas WAF protects
+     web applications against HTTP/HTTPS-based attacks such as SQL Injection
+     and Cross-Site Scripting.
+
+Q5. Can NAT Gateway replace Azure Firewall?
+Ans. No. NAT Gateway provides outbound connectivity and SNAT, whereas Azure
+     Firewall provides traffic inspection and security filtering.
+
+Q6. What is the difference between North-South and East-West traffic?
+Ans. North-South is traffic between Azure and external networks, whereas
+     East-West is traffic between internal networks and connected private
+     environments.
+
+Q7. Does deploying Azure Firewall automatically route all traffic through it?
+Ans. No. Appropriate routing configurations, such as UDRs, are required to
+     direct traffic through the firewall.
+
+Q8. Can Azure Firewall and NSG be used together?
+Ans. Yes. NSG provides subnet/NIC-level filtering, while Azure Firewall provides
+     centralized traffic inspection and filtering.
+
+================================================================================
+END OF SECTION 1
+NEXT: SECTION 2 – FIREWALL DEPLOYMENT
+================================================================================

@@ -1,0 +1,339 @@
+
+
+05. AKS IDENTITY & SECURITY
+======================================================================
+1. AKS IDENTITY – BIG PICTURE
+======================================================================
+AKS has 5 distinct identity scenarios. First understand WHO is accessing WHAT:
+A. USER → KUBERNETES API       : Who is accessing the AKS cluster? (Authentication)
+B. USER → KUBERNETES RESOURCES : What can the user do inside AKS? (Authorization)
+C. USER → AZURE AKS RESOURCE   : Who can manage AKS or download kubeconfig?
+D. AKS CLUSTER → AZURE         : How does AKS manage Azure resources? (Cluster Identity)
+E. APPLICATION POD → AZURE    : How does a Pod access Key Vault / Storage? (Workload Identity)
+
+API stands for Application Programming Interface
+
+
+
+REAL-WORLD ICMS FLOW:
+Administrator → Microsoft Entra ID → AKS API Server → RBAC → Kubernetes Resources
+AKS Control Plane → Cluster Managed Identity → Azure Load Balancer / Managed Disk
+Worker Node Kubelet → Kubelet Identity → Azure Container Registry (ACR)
+.NET Backend Pod → Workload Identity → Microsoft Entra ID → Azure Key Vault
+
+IMPORTANT:
+- Authentication = Verifying WHO you are.
+- Authorization = Deciding WHAT you are allowed to do.
+- Azure RBAC and Kubernetes RBAC are not interchangeable; they control different access boundaries.
+----------------------------------------------------------------------
+2. USER AUTHENTICATION & AUTHORIZATION
+----------------------------------------------------------------------
+A. MICROSOFT ENTRA ID:
+   - Used to authenticate administrators and users accessing the Kubernetes API.
+   - Users sign in using their Microsoft Entra identity; groups can be used for access management.
+   - Recommended for production cluster access.
+   - Local Kubernetes accounts use a built-in admin certificate and can bypass Entra authentication; disabling local accounts is recommended for production.
+
+B. AUTHORIZATION MODELS:
+   Kubernetes RBAC:
+   - Native Kubernetes authorization using Role, ClusterRole, RoleBinding and ClusterRoleBinding.
+   - Role = permissions within a namespace; ClusterRole = cluster-wide or reusable permissions.
+   - RoleBinding / ClusterRoleBinding assign those permissions to users, groups or service accounts.
+
+   Azure RBAC for Kubernetes Authorization:
+   - Uses Azure role assignments to control access to Kubernetes API resources.
+   - Supports centralized permission management through Azure.
+   - AKS built-in roles include Azure Kubernetes Service RBAC Reader, Writer, Admin and Cluster Admin.
+
+C. IMPORTANT DIFFERENCE:
+   Kubernetes RBAC          → Permissions managed through Kubernetes objects.
+   Azure RBAC for Kubernetes → Permissions managed through Azure role assignments.
+   Azure RBAC on AKS resource → Controls Azure resource operations, not automatically Kubernetes API permissions.
+
+D. AZURE PORTAL:
+   AKS Cluster → Settings → Authentication and Authorization
+   - Check Microsoft Entra integration and authorization configuration.
+   - Select the supported authorization model during cluster configuration.
+   - Exact available options depend on cluster type and configuration.
+
+8. KUBECONFIG – AKS CLUSTER ACCESS
+======================================================================
+- Kubeconfig is a Kubernetes configuration file containing cluster connection details, authentication configuration and context information required by kubectl.
+- It tells kubectl which Kubernetes API Server to connect to and how to authenticate.
+- Retrieved by Administrators / DevOps Engineers for cluster management, Operations Engineers for troubleshooting, and CI/CD pipelines for application deployments.
+- Default location: Linux/macOS → ~/.kube/config | Windows → %USERPROFILE%\.kube\config
+- Azure CLI command to retrieve credentials:
+  az aks get-credentials -g <resource-group> -n <aks-name>
+- The command merges the retrieved cluster credentials into the default kubeconfig file. Multiple cluster contexts can exist in the same file.
+- User vs Admin credentials:
+  Default command → User credentials | --admin → Cluster-admin credentials (when local accounts are enabled and access is authorized).
+
+FLOW:
+Azure CLI → az aks get-credentials → Kubeconfig → kubectl → Kubernetes API Server → AKS Cluster
+
+IMPORTANT:
+- Azure Kubernetes Service Cluster User Role → Allows retrieval of user credentials.
+- Azure Kubernetes Service Cluster Admin Role → Allows retrieval of admin credentials.
+- Retrieving kubeconfig does NOT automatically grant Kubernetes administrator permissions.
+- Actual Kubernetes permissions depend on the configured authorization model.
+- Admin kubeconfig is highly privileged; protect it and avoid sharing it.
+
+USEFUL COMMANDS:
+az aks get-credentials -g <rg> -n <aks-name>
+az aks get-credentials -g <rg> -n <aks-name> --admin
+kubectl config view
+kubectl config get-contexts
+kubectl config current-context
+kubectl config use-context <context-name>
+kubectl get nodes
+======================================================================
+
+----------------------------------------------------------------------
+3. AZURE RBAC FOR AKS RESOURCE ACCESS
+----------------------------------------------------------------------
+- This controls who can perform Azure Resource Manager operations on the AKS resource.
+- Example: Who can download the cluster kubeconfig, manage AKS configuration or modify the cluster.
+- Azure Kubernetes Service Cluster User Role = Allows retrieval of user kubeconfig credentials.
+- Azure Kubernetes Service Cluster Admin Role = Allows retrieval of cluster-admin credentials; this is highly privileged.
+- Downloading kubeconfig does NOT automatically grant permission to create, delete or modify Kubernetes resources.
+- Kubernetes API authorization is still checked separately.
+
+EXAMPLE:
+Pipeline needs to retrieve AKS user credentials:
+Azure RBAC → Azure Kubernetes Service Cluster User Role
+Kubernetes authorization → Appropriate AKS RBAC role OR Kubernetes RoleBinding
+
+----------------------------------------------------------------------
+4. AKS MANAGED IDENTITIES – CLUSTER TO AZURE
+----------------------------------------------------------------------
+AKS uses managed identities to access and manage Azure resources without storing credentials.
+
+A. CONTROL PLANE IDENTITY:
+   - Used by AKS control-plane components to manage Azure infrastructure.
+   - Examples: Azure Load Balancer, Managed Disks, Azure Files and CSI-related resources.
+   - Default permission includes Contributor on the AKS node resource group; additional permissions depend on configuration and resource location.
+
+B. KUBELET IDENTITY:
+   - Used by kubelet running on Worker Nodes.
+   - Common use: Authenticate to Azure Container Registry (ACR) and pull container images.
+   - Requires the appropriate ACR pull permission.
+   - Permission depends on registry authorization mode; do not assume AcrPull is correct for every registry.
+
+C. OTHER ADD-ON IDENTITIES:
+   - Some AKS add-ons and extensions use separate managed identities.
+   - Their permissions depend on the add-on and its purpose.
+
+FLOW:
+AKS Control Plane → Control Plane Identity → Azure Infrastructure
+Worker Node Kubelet → Kubelet Identity → ACR → Pull Container Image
+
+----------------------------------------------------------------------
+5. SYSTEM-ASSIGNED vs USER-ASSIGNED MANAGED IDENTITY
+----------------------------------------------------------------------
+SYSTEM-ASSIGNED:
+- Created automatically with the Azure resource.
+- Lifecycle is tied to the parent resource; deleting the parent deletes the identity.
+- Suitable when one resource needs its own dedicated identity.
+
+USER-ASSIGNED:
+- Created separately as an independent Azure resource.
+- Lifecycle is independent of the AKS cluster.
+- Can be assigned to multiple supported Azure resources.
+- Suitable when identity must exist before cluster creation or be reused.
+
+COMPARISON:
+Creation       → System: With parent resource | User: Separately
+Lifecycle      → System: Tied to parent       | User: Independent
+Sharing        → System: Dedicated            | User: Can be shared
+Management     → System: Parent lifecycle     | User: Separate resource
+
+AKS PRACTICAL POINT:
+- AKS creates a system-assigned control-plane identity by default.
+- AKS can also use a user-assigned control-plane identity.
+- Kubelet identity is a separate identity used by Worker Nodes.
+- Changing an existing cluster identity can take time because control-plane components need to switch to the new identity.
+
+AZURE PORTAL:
+Managed Identities → Create → Select Subscription / Resource Group / Region / Name
+Then → Identity → Azure role assignments → Add role assignment
+Select required role + target scope (resource / resource group / subscription).
+
+----------------------------------------------------------------------
+6. MICROSOFT ENTRA WORKLOAD IDENTITY – POD TO AZURE
+----------------------------------------------------------------------
+PROBLEM:
+.NET Backend Pod needs to access Azure Key Vault. We should not store client secrets or Azure credentials inside the container.
+
+SOLUTION:
+Microsoft Entra Workload ID allows a Kubernetes workload to authenticate to Azure services using federated identity.
+
+
+Configure an identity from an external OpenID Connect Provider to get tokens as this managed identity to access Microsoft Entra ID protected services. Learn more
+Federated credential scenario
+
+Configuration guide for Kubernetes identities
+Connect your Kubernetes cluster
+Please enter the details of the Kubernetes cluster that you want to connect to Microsoft Entra ID. These values will be used by Microsoft Entra ID to validate the connection and should match your Kubernetes OIDC configuration.
+
+
+Cluster Issuer URL 			Kubernetes service account issuer URL
+Namespace          			Kubernetes namespace
+Service Account				Kubernetes service account name
+Subject identifier			system:serviceaccount:{Namespace}:{Service Account}
+
+
+
+Credential details
+Enter and review the details for this credential. The credential name cannot be edited after creation.
+Name				Enter name (cannot be changed later)
+Audience
+
+
+REQUIRED COMPONENTS:
+A. OIDC (OpenID Connect) Issuer:
+   - AKS provides an issuer URL for validating projected Kubernetes service account tokens.
+   - Establishes the trusted token issuer.
+
+B. KUBERNETES SERVICE ACCOUNT:
+   - Represents the workload identity inside Kubernetes.
+   - The Pod is configured to use this Service Account.
+
+C. FEDERATED IDENTITY CREDENTIAL:
+   - Configured on a user-assigned managed identity or supported Microsoft Entra application.
+   - Establishes trust for a specific issuer, subject (namespace + service account) and audience.
+
+D. USER-ASSIGNED MANAGED IDENTITY:
+   - Represents the Azure identity used by the workload.
+   - Receives the required Azure permissions through role assignments.
+
+AUTHENTICATION FLOW:
+.NET Backend Pod
+      |
+      v
+Kubernetes Service Account
+      |
+      v
+Projected Service Account Token
+      |
+      v
+OIDC Issuer + Federated Identity Credential
+      |
+      v
+Microsoft Entra ID validates token
+      |
+      v
+Access Token issued for User-assigned Managed Identity
+      |
+      v
+Azure Key Vault / Azure Storage
+
+IMPORTANT:
+- Workload Identity = Pod-to-Azure authentication.
+- Cluster Managed Identity = AKS infrastructure-to-Azure authentication.
+- Kubelet Identity = Worker Node authentication, commonly for ACR image pulls.
+- Workload Identity is not the same as System-assigned or User-assigned Managed Identity.
+- AKS Standard requires workload identity and OIDC issuer to be configured; AKS Automatic includes them by default.
+- Do not use deprecated Microsoft Entra Pod-managed Identity for new workloads.
+
+----------------------------------------------------------------------
+7. AZURE KEY VAULT INTEGRATION + PORTAL + TROUBLESHOOTING
+----------------------------------------------------------------------
+TWO COMMON METHODS:
+
+A. WORKLOAD IDENTITY + APPLICATION SDK:
+   - Application authenticates to Microsoft Entra ID using Workload Identity.
+   - Application calls Azure Key Vault APIs using an Azure Identity library.
+   - Application reads the secret through the SDK/API.
+
+B. SECRETS STORE CSI DRIVER:
+   - Secrets Store CSI Driver integrates Kubernetes with external secret stores such as Azure Key Vault.
+   - Azure provider retrieves the configured Key Vault objects.
+   - Secret values can be mounted as files inside the Pod.
+   - Workload Identity can authenticate the Pod's access to Key Vault.
+   - Kubernetes Secret synchronization is optional and must be configured separately.
+
+AZURE PORTAL CONFIGURATION – HIGH LEVEL:
+1. AKS Cluster → Security / Authentication and Authorization:
+   Verify cluster authentication and authorization settings.
+2. AKS Cluster → Properties / Configuration:
+   Verify OIDC issuer and Workload Identity status where available.
+3. Managed Identities → Create User-assigned Managed Identity.
+4. Managed Identity → Federated credentials:
+   Configure issuer URL, namespace/service-account subject and audience.
+5. Key Vault → Access Control (IAM):
+   Assign Key Vault Secrets User for reading secrets through Azure RBAC authorization.
+6. AKS:
+   Enable/configure the required Workload Identity and CSI integration.
+
+IMPORTANT:
+- Key Vault Secrets User = Read secret contents when using Azure RBAC authorization.
+- Key Vault Contributor = Manage the vault resource; it does not grant permission to read secret values.
+- If Key Vault uses the legacy access-policy authorization model, permissions are configured through access policies instead of Azure RBAC data-plane role assignments.
+
+TROUBLESHOOTING:
+ACR image pull failure      → Check kubelet identity + correct ACR pull permission.
+User cannot access AKS     → Check Entra authentication + Kubernetes API authorization.
+Cannot download kubeconfig → Check Azure Kubernetes Service Cluster User Role.
+Pod cannot get Azure token → Check OIDC issuer + federated credential + Service Account.
+Pod cannot access Key Vault → Check Workload Identity + Key Vault data-plane permission.
+Secret volume not mounting → Check CSI Driver + SecretProviderClass + identity configuration.
+
+USEFUL COMMANDS:
+# Check AKS cluster identity
+az aks show -g <rg> -n <aks> --query identity
+
+# Check kubelet identity
+az aks show -g <rg> -n <aks> --query identityProfile
+
+# Check OIDC issuer
+az aks show -g <rg> -n <aks> --query oidcIssuerProfile.issuerUrl -o tsv
+
+# Check workload identity configuration
+az aks show -g <rg> -n <aks> --query securityProfile.workloadIdentity
+
+# Check Kubernetes Service Accounts
+kubectl get serviceaccounts -A
+
+# Check Pod configuration
+kubectl describe pod <pod-name> -n <namespace>
+
+# Check Azure role assignments
+az role assignment list --assignee <principal-id> --all -o table
+
+----------------------------------------------------------------------
+INTERVIEW QUESTIONS – QUICK REVISION
+----------------------------------------------------------------------
+Q1. How does an administrator authenticate to AKS?
+    → Microsoft Entra ID integration is the recommended approach.
+
+Q2. Difference between authentication and authorization?
+    → Authentication verifies identity; authorization checks permissions.
+
+Q3. Difference between Azure RBAC and Kubernetes RBAC?
+    → Azure RBAC uses Azure role assignments; Kubernetes RBAC uses Kubernetes Role and RoleBinding objects.
+
+Q4. What is the purpose of the AKS control-plane identity?
+    → It allows AKS control-plane components to manage Azure infrastructure.
+
+Q5. What is the purpose of kubelet identity?
+    → It allows Worker Nodes to authenticate to services such as ACR for image pulls.
+
+Q6. What is Workload Identity?
+    → It allows Kubernetes Pods to access Microsoft Entra-protected Azure services without storing credentials.
+
+Q7. Why do we need OIDC and federated credentials?
+    → They establish trust between Kubernetes service account tokens and a Microsoft Entra identity.
+
+Q8. Can a pipeline download kubeconfig and automatically get Kubernetes admin permissions?
+    → No. Azure permission to retrieve kubeconfig and Kubernetes API authorization are separate checks.
+======================================================================
+
+
+
+
+
+
+
+
+
+

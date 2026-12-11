@@ -1,0 +1,847 @@
+================================================================================================================
+                 AKS ENTERPRISE SCENARIO-BASED QUESTIONS
+                    SECTION 1: CLUSTER & NODE POOL
+                         ANSWERS (Q1–Q12)
+================================================================================================================
+
+Q1. AKS CLUSTER IS RUNNING, BUT ALL APPLICATION PODS ARE IN PENDING STATE. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, check the Pod status and identify which Pods are Pending.
+
+  kubectl get pods -A
+
+- Select an affected Pod and inspect its events.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check the Events section for FailedScheduling messages.
+
+- Common reasons:
+  1. Insufficient CPU or memory on available nodes.
+  2. Node has insufficient allocatable resources.
+  3. Node Selector or Node Affinity mismatch.
+  4. Node Taints without matching Pod Tolerations.
+  5. PVC is not bound to a Persistent Volume.
+  6. Node Pool has reached maximum capacity.
+
+- Check available node resources:
+
+  kubectl top nodes
+  kubectl describe nodes
+
+- Check whether PVCs are bound:
+
+  kubectl get pvc -A
+
+RESOLUTION:
+- If CPU/Memory is insufficient, increase node capacity or optimize Pod resource requests.
+- If Node Selector/Affinity is incorrect, correct the scheduling configuration.
+- If Taints are blocking scheduling, configure appropriate Tolerations.
+- If PVC is Pending, troubleshoot the Storage Class and Persistent Volume.
+- If node capacity is exhausted, scale the Node Pool or enable Cluster Autoscaler.
+
+PREVENTION:
+- Configure proper resource requests and limits.
+- Enable Cluster Autoscaler.
+- Monitor node capacity.
+- Maintain sufficient node pool capacity.
+
+
+Q2. APPLICATION WAS WORKING YESTERDAY, BUT TODAY SEVERAL PODS ARE RESTARTING CONTINUOUSLY. HOW WILL YOU INVESTIGATE?
+
+ANSWER:
+- First, identify which Pods are restarting.
+
+  kubectl get pods -A
+
+- Check the restart count and Pod status.
+
+- Describe the affected Pod:
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check the previous container logs because the container may have restarted.
+
+  kubectl logs <pod-name> -n <namespace> --previous
+
+- Check current logs:
+
+  kubectl logs <pod-name> -n <namespace>
+
+- Check the Last State and Exit Code in Pod description.
+
+COMMON REASONS:
+1. Application process is crashing.
+2. OOMKilled due to memory exhaustion.
+3. Incorrect application configuration.
+4. Missing ConfigMap or Secret.
+5. Liveness Probe is failing.
+6. Container is unable to connect to its dependent database.
+7. Recent application deployment introduced a bug.
+
+RESOLUTION:
+- If OOMKilled, investigate memory consumption and adjust memory limits.
+- If application crashes, check application logs and fix the error.
+- If configuration is incorrect, correct ConfigMap or Secret.
+- If Liveness Probe is too aggressive, adjust probe settings.
+- If a recent deployment caused the issue, roll back to the previous version.
+
+PREVENTION:
+- Configure appropriate health probes.
+- Monitor Pod restarts.
+- Configure resource requests and limits.
+- Implement proper application logging.
+
+
+Q3. ONE AKS WORKER NODE SUDDENLY BECOMES NOTREADY. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, identify the unhealthy node.
+
+  kubectl get nodes -o wide
+
+- Check node conditions:
+
+  kubectl describe node <node-name>
+
+- Check the Conditions section:
+  Ready, MemoryPressure, DiskPressure, PIDPressure, NetworkUnavailable.
+
+- Check node events:
+
+  kubectl get events -A --sort-by=.lastTimestamp
+
+- From Azure Portal, navigate to:
+  AKS → Node Pools → Select Node Pool → Nodes.
+
+- Check the underlying VM/VM Scale Set health.
+- Check Azure Activity Log for infrastructure-related failures.
+
+COMMON REASONS:
+1. VM infrastructure or host failure.
+2. Kubelet service failure.
+3. Container runtime (containerd) failure.
+4. Memory or disk pressure.
+5. Network connectivity problems.
+6. Node unable to communicate with Kubernetes API Server.
+
+RESOLUTION:
+- Identify the actual failure from node conditions and Azure diagnostics.
+- If the node is temporarily unhealthy, check whether AKS automatically repairs it.
+- If the node is permanently unhealthy, safely drain and replace it through AKS-managed operations.
+- Check whether Pods are successfully rescheduled onto healthy nodes.
+
+IMPORTANT:
+- Do not directly modify or delete AKS-managed VM resources from the MC_* Node Resource Group.
+- AKS manages these underlying resources.
+
+PREVENTION:
+- Use multiple worker nodes.
+- Distribute workloads across Availability Zones.
+- Monitor node health.
+- Maintain sufficient spare capacity.
+
+
+Q4. PODS ARE RUNNING, BUT USERS ARE EXPERIENCING SLOW APPLICATION RESPONSES. HOW WILL YOU IDENTIFY WHETHER THE ISSUE IS AT NODE OR APPLICATION LEVEL?
+
+ANSWER:
+- First, verify the Pod status.
+
+  kubectl get pods -A
+
+- Check resource utilization:
+
+  kubectl top nodes
+  kubectl top pods -A
+
+- Check individual Pod details:
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check application logs:
+
+  kubectl logs <pod-name> -n <namespace>
+
+INVESTIGATION:
+
+============================================================
+1. NODE LEVEL TROUBLESHOOTING
+============================================================
+
+1. Check CPU and Memory Utilization
+   COMMAND:
+   kubectl top nodes
+   kubectl top pods -A --sort-by=cpu
+   kubectl top pods -A --sort-by=memory
+
+   CHECK:
+   - Identify nodes with high CPU or memory utilization.
+   - Identify Pods consuming excessive resources.
+   - Compare actual utilization against node capacity.
+
+
+2. Check MemoryPressure and DiskPressure
+   COMMAND:
+   kubectl describe nodes <NODE_NAME>
+
+   CHECK:
+   - Check Conditions section for MemoryPressure, DiskPressure and PIDPressure.
+   - Check Allocatable vs Capacity resources.
+   - Check Events for eviction, disk exhaustion or memory-related issues.
+
+
+3. Check Node-Level Network Issues
+   COMMAND:
+   kubectl describe node <NODE_NAME>
+   kubectl get events -A --sort-by=.lastTimestamp
+
+   CHECK:
+   - Check node conditions and events for network-related errors.
+   - Check whether the node is Ready or NotReady.
+   - Check CNI-related errors and connectivity between Pods.
+
+
+4. Check Whether Multiple Pods on Same Node Are Affected
+   COMMAND:
+   kubectl get pods -A -o wide
+
+   CHECK:
+   - Identify the node hosting the affected Pods.
+   - Check whether multiple unhealthy Pods are running on the same node.
+   - If yes, investigate node-level CPU, memory, disk and networking issues.
+
+
+============================================================
+2. APPLICATION LEVEL TROUBLESHOOTING
+============================================================
+
+1. Check Application Logs for Errors
+   COMMAND:
+   kubectl logs <POD_NAME> -n <NAMESPACE>
+   kubectl logs <POD_NAME> -n <NAMESPACE> --previous
+
+   CHECK:
+   - Look for application exceptions, connection failures and timeout errors.
+   - Use --previous to check logs from the previously terminated container.
+
+
+2. Check Slow API Responses
+   CHECK:
+   - Check API response time using Application Insights.
+   - Review request duration, failed requests and dependency calls.
+   - Compare response times across different API endpoints.
+
+
+3. Check Database Connectivity and Query Performance
+   CHECK:
+   - Check application logs for database connection timeout or authentication errors.
+   - Check Azure SQL Query Performance Insights or PostgreSQL query statistics.
+   - Identify slow queries, connection exhaustion and database resource bottlenecks.
+
+
+4. Check Application CPU and Memory Consumption
+   COMMAND:
+   kubectl top pods -n <NAMESPACE>
+
+   CHECK:
+   - Identify Pods consuming unusually high CPU or memory.
+   - Compare utilization against CPU and memory requests/limits.
+   - Check for OOMKilled containers and CPU throttling.
+
+
+5. Check Readiness and Liveness Probe Failures
+   COMMAND:
+   kubectl describe pod <POD_NAME> -n <NAMESPACE>
+
+   CHECK:
+   - Check Events for Readiness probe failed and Liveness probe failed.
+   - Readiness failure: Pod is not added to Service endpoints.
+   - Liveness failure: Kubernetes may restart the container.
+
+
+============================================================
+3. DEPENDENCY LEVEL TROUBLESHOOTING
+============================================================
+
+1. Check Azure SQL / PostgreSQL Connectivity
+   COMMAND (FROM APPLICATION POD):
+
+   kubectl exec -it <POD_NAME> -n <NAMESPACE> -- sh
+
+   For PostgreSQL:
+   pg_isready -h <DB_HOSTNAME> -p 5432
+
+   For Azure SQL:
+   nc -zv <DB_HOSTNAME> 1433
+
+   CHECK:
+   - Verify database hostname and port connectivity.
+   - Check Private DNS resolution and Private Endpoint connectivity.
+   - Check NSG, UDR, Azure Firewall and database firewall rules.
+
+
+2. Check DNS Resolution
+   COMMAND (FROM APPLICATION POD):
+
+   nslookup <DB_HOSTNAME>
+   nslookup <API_HOSTNAME>
+
+   CHECK:
+   - Verify whether the hostname resolves to the expected IP.
+   - For Private Endpoint, verify that DNS resolves to its private IP.
+   - Check CoreDNS health if DNS resolution fails.
+
+
+3. Check Network Latency
+   COMMAND (FROM APPLICATION POD):
+
+   ping <DESTINATION_IP>
+   traceroute <DESTINATION_IP>
+
+   CHECK:
+   - Check packet loss and network latency.
+   - Identify possible network hops causing delays.
+   - If ICMP is blocked, use TCP connectivity tests such as nc.
+
+
+4. Check External API Response Times
+   COMMAND (FROM APPLICATION POD):
+
+   curl -o /dev/null -s -w \
+   "HTTP: %{http_code} | DNS: %{time_namelookup}s | Connect: %{time_connect}s | Total: %{time_total}s\n" \
+   https://<EXTERNAL_API_URL>
+
+   CHECK:
+   - DNS: Time required to resolve the hostname.
+   - Connect: Time required to establish TCP connection.
+   - Total: Total time taken to receive the response.
+   - Identify whether the delay is caused by DNS, connectivity or the external API.
+
+RESOLUTION:
+- If node resources are exhausted, scale the Node Pool or redistribute workloads.
+- If application resources are insufficient, optimize the application and adjust requests/limits.
+- If database queries are slow, investigate database performance.
+- If network latency is high, troubleshoot the network path.
+
+PREVENTION:
+- Enable Azure Monitor and Container Insights.
+- Configure application performance monitoring using Application Insights.
+- Set up alerts for CPU, memory and response time.
+
+
+Q5. AKS HAS THREE WORKER NODES. ONE NODE SUDDENLY CRASHES. WHAT HAPPENS TO THE PODS RUNNING ON THAT NODE?
+
+ANSWER:
+- First, Kubernetes detects that the node is unhealthy.
+- The node status eventually changes to NotReady.
+- Kubernetes stops considering that node suitable for new Pod scheduling.
+- Existing Pods on the failed node may become unavailable.
+- Depending on the failure and timeout, Kubernetes may mark the Pods for eviction and recreate eligible workload Pods on healthy nodes.
+- Deployments and ReplicaSets maintain the desired number of replicas.
+
+EXAMPLE:
+
+  Worker Node 1 → Pod A, Pod B
+  Worker Node 2 → Pod C, Pod D
+  Worker Node 3 → Pod E, Pod F
+
+  Node 1 CRASHES
+
+  Worker Node 2 → Pod C, Pod D, Replacement Pods
+  Worker Node 3 → Pod E, Pod F, Replacement Pods
+
+IMPORTANT:
+- Kubernetes does not automatically migrate the original running container to another node.
+- It creates replacement Pods based on the workload controller.
+- Stateful workloads may require additional storage and attachment considerations.
+- Replacement Pods can remain Pending if healthy nodes lack sufficient capacity.
+
+TROUBLESHOOTING:
+
+  kubectl get nodes
+  kubectl get pods -A -o wide
+  kubectl describe node <failed-node>
+  kubectl get events -A --sort-by=.lastTimestamp
+
+RESOLUTION:
+- Check whether AKS node repair has recovered the node.
+- If necessary, replace the unhealthy node through AKS node pool management.
+- Ensure enough healthy node capacity exists.
+
+PREVENTION:
+- Run multiple application replicas.
+- Configure Pod Disruption Budgets.
+- Distribute Pods across nodes and Availability Zones.
+- Maintain sufficient spare capacity.
+
+
+Q6. PODS ARE GETTING SCHEDULED ON ONLY ONE WORKER NODE WHILE OTHER NODES REMAIN UNDERUTILIZED. WHY?
+
+ANSWER:
+- First, identify where the Pods are running.
+
+  kubectl get pods -A -o wide
+
+- Check all worker nodes:
+
+  kubectl get nodes -o wide
+
+- Inspect the affected Pod:
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+COMMON REASONS:
+1. Node Selector: Pods are restricted to a particular node.
+2. Node Affinity: Scheduling rules prefer or require specific nodes.
+3. Taints and Tolerations: Some nodes reject Pods without matching tolerations.
+4. Resource Availability: Only one node has sufficient requested resources.
+5. Pod Affinity: Pods are required to run near specific workloads.
+6. Topology Spread Constraints: Incorrect configuration may restrict placement.
+
+RESOLUTION:
+- Review Node Selector and Affinity rules.
+- Check node taints and Pod tolerations.
+- Correct resource requests.
+- Configure Pod Anti-Affinity or Topology Spread Constraints where required.
+
+EXAMPLE:
+If you have three replicas and want them distributed across different nodes, use Pod Anti-Affinity or topology spread constraints.
+
+PREVENTION:
+- Implement proper workload scheduling policies.
+- Distribute replicas across nodes and zones.
+- Monitor resource utilization across Node Pools.
+
+
+Q7. PRODUCTION AKS HAS SEPARATE SYSTEM AND USER NODE POOLS. SYSTEM NODE POOL BECOMES UNHEALTHY. WHAT HAPPENS TO YOUR APPLICATION?
+
+ANSWER:
+- First, understand the purpose of both Node Pools.
+
+  SYSTEM NODE POOL:
+  Runs critical Kubernetes system components such as:
+  CoreDNS, kube-proxy and other AKS-managed system components.
+
+  USER NODE POOL:
+  Runs application workloads such as:
+  Frontend, Backend and other business applications.
+
+- If the System Node Pool becomes unhealthy, system components running on those nodes may become unavailable.
+- DNS resolution, networking or other cluster services may be affected depending on which components are impacted.
+- Existing application Pods on healthy User Nodes may continue running.
+- However, application functionality can be affected if required system services become unavailable.
+
+TROUBLESHOOTING:
+
+  kubectl get nodes -o wide
+  kubectl get pods -n kube-system -o wide
+  kubectl get pods -A
+  kubectl describe node <system-node>
+
+- Check CoreDNS health:
+
+  kubectl get pods -n kube-system -l k8s-app=kube-dns
+
+- Check Azure Portal → AKS → Node Pools.
+
+RESOLUTION:
+- Investigate the unhealthy System Node Pool.
+- Check VM health, node conditions and Azure Activity Logs.
+- Restore or replace unhealthy nodes through AKS-supported operations.
+- Verify system Pods are running and Ready.
+
+PREVENTION:
+- Maintain the required system node pool capacity.
+- Use multiple system nodes where supported.
+- Use Availability Zones where supported.
+- Monitor system components separately from application workloads.
+
+IMPORTANT:
+Application Pods running on User Nodes do not automatically stop just because the System Node Pool becomes unhealthy. Actual impact depends on which Kubernetes services are affected.
+
+
+Q8. NODE HAS SUFFICIENT CPU AND MEMORY ACCORDING TO AZURE MONITOR, BUT NEW PODS ARE NOT GETTING SCHEDULED. WHY?
+
+ANSWER:
+- First, check the Pending Pod.
+
+  kubectl get pods -A
+
+- Describe the affected Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check FailedScheduling events.
+
+IMPORTANT CONCEPT:
+Kubernetes Scheduler does not schedule Pods only based on actual CPU and memory utilization.
+
+It primarily considers the resources requested by existing Pods and the resource requests of the new Pod.
+
+EXAMPLE:
+
+  Node Capacity:
+  CPU = 8 Cores
+  Memory = 32 GB
+
+  Existing Pod Requests:
+  CPU = 6 Cores
+  Memory = 24 GB
+
+  New Pod Requests:
+  CPU = 3 Cores
+  Memory = 12 GB
+
+  Actual CPU Usage = 20%
+  Actual Memory Usage = 30%
+
+  Still, the new Pod cannot be scheduled because
+  the requested resources exceed the remaining allocatable resources.
+
+OTHER REASONS:
+1. Node Taints.
+2. Node Selector or Affinity mismatch.
+3. Pod Anti-Affinity restrictions.
+4. Topology Spread Constraints.
+5. PVC or volume topology restrictions.
+6. Insufficient GPU or other extended resources.
+
+RESOLUTION:
+- Check Node Allocatable resources.
+- Check existing Pod requests.
+- Correct scheduling constraints.
+- Select an appropriate Node Pool or VM size.
+- Optimize resource requests where justified.
+
+COMMANDS:
+
+  kubectl describe pod <pod-name>
+  kubectl describe node <node-name>
+  kubectl top nodes
+  kubectl get events -A --sort-by=.lastTimestamp
+
+PREVENTION:
+- Configure realistic resource requests.
+- Monitor allocatable resources.
+- Review scheduling policies regularly.
+
+
+Q9. YOU NEED TO INCREASE THE VM SIZE OF AN EXISTING AKS NODE POOL IN PRODUCTION. CAN YOU DIRECTLY CHANGE IT?
+
+ANSWER:
+- For a traditional VM Scale Set-based AKS Node Pool, the recommended approach is to create a new Node Pool with the desired VM size and migrate workloads.
+- Directly modifying the underlying VM size from the Azure Portal or VM Scale Set is not supported.
+
+STEP-BY-STEP:
+
+STEP 1: Check the existing Node Pool.
+
+  az aks nodepool list \
+    --resource-group <rg> \
+    --cluster-name <aks-name> \
+    -o table
+
+STEP 2: Create a new Node Pool with the required VM size.
+
+  az aks nodepool add \
+    --resource-group <rg> \
+    --cluster-name <aks-name> \
+    --name newpool \
+    --node-vm-size Standard_D4s_v5 \
+    --node-count 2 \
+    --mode User
+
+STEP 3: Verify new nodes.
+
+  kubectl get nodes -o wide
+
+STEP 4: Cordon old nodes to prevent new Pods from being scheduled.
+
+  kubectl cordon <old-node-name>
+
+STEP 5: Drain old nodes to evict eligible workloads safely.
+
+  kubectl drain <old-node-name> \
+    --ignore-daemonsets \
+    --delete-emptydir-data
+
+STEP 6: Verify Pods are running on the new Node Pool.
+
+  kubectl get pods -A -o wide
+
+STEP 7: Once all workloads are migrated and validated, remove the old Node Pool.
+
+  az aks nodepool delete \
+    --resource-group <rg> \
+    --cluster-name <aks-name> \
+    --name <old-pool-name>
+
+IMPORTANT:
+- Check Pod Disruption Budgets before draining.
+- Ensure sufficient capacity in the new Node Pool.
+- Verify PVC and Availability Zone compatibility.
+- DaemonSet Pods are not removed by normal drain.
+- EmptyDir data is deleted when its Pod is removed.
+- Keep the old pool until application validation is complete.
+
+NOTE:
+AKS documentation also describes an in-place VMSS Node Pool resize capability in preview. For production, use the supported approach applicable to your cluster configuration and feature availability.
+
+PREVENTION:
+- Plan VM size changes during maintenance windows.
+- Maintain sufficient temporary capacity.
+- Use rolling migration rather than modifying underlying VMs.
+
+
+Q10. AKS NODE POOL HAS REACHED ITS MAXIMUM NODE COUNT. NEW PODS CANNOT BE SCHEDULED. HOW WILL YOU RESOLVE THIS?
+
+ANSWER:
+- First, identify Pending Pods.
+
+  kubectl get pods -A --field-selector=status.phase=Pending
+
+- Describe the affected Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check the Node Pool configuration.
+
+  az aks nodepool list \
+    --resource-group <rg> \
+    --cluster-name <aks-name> \
+    -o table
+
+- Check whether Cluster Autoscaler is enabled and the maximum node count has been reached.
+
+RESOLUTION:
+
+OPTION 1: Increase the maximum node count.
+
+  az aks nodepool update \
+    --resource-group <rg> \
+    --cluster-name <aks-name> \
+    --name <nodepool> \
+    --update-cluster-autoscaler \
+    --min-count 2 \
+    --max-count 10
+
+OPTION 2:
+- Add another Node Pool if workloads require different VM sizes or scheduling requirements.
+
+OPTION 3:
+- Optimize application resource requests to improve resource utilization.
+
+BEFORE SCALING:
+Check:
+1. Azure regional vCPU quota.
+2. VM family quota.
+3. Subnet IP availability.
+4. VM SKU availability.
+5. AKS node pool limits.
+6. Application scheduling requirements.
+
+PREVENTION:
+- Configure Cluster Autoscaler.
+- Set appropriate minimum and maximum node counts.
+- Monitor node pool capacity.
+- Plan capacity for peak workloads.
+
+
+Q11. CLUSTER AUTOSCALER IS ENABLED, BUT NODE COUNT IS NOT INCREASING EVEN WHEN PODS ARE PENDING. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, verify Pending Pods.
+
+  kubectl get pods -A --field-selector=status.phase=Pending
+
+- Describe the Pending Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check FailedScheduling events.
+
+- Check Cluster Autoscaler status.
+
+  kubectl get configmap cluster-autoscaler-status \
+    -n kube-system -o yaml
+
+- Check autoscaler-related events.
+
+  kubectl get events -A \
+    --sort-by=.lastTimestamp
+
+COMMON REASONS:
+
+1. MAX NODE COUNT REACHED:
+   Autoscaler cannot add more nodes because maximum capacity is reached.
+
+2. RESOURCE REQUEST TOO HIGH:
+   Pod requires more CPU or memory than the available VM size can provide.
+
+3. NODE SELECTOR / AFFINITY:
+   New nodes do not satisfy the Pod scheduling requirements.
+
+4. TAINTS:
+   Pod does not tolerate the Node Pool taints.
+
+5. AZURE QUOTA:
+   Subscription has insufficient regional or VM-family vCPU quota.
+
+6. SUBNET IP EXHAUSTION:
+   Insufficient IP addresses are available for additional nodes or Pods.
+
+7. VM SKU UNAVAILABLE:
+   Azure does not have sufficient capacity for the requested VM SKU.
+
+8. STORAGE CONSTRAINT:
+   Required volume cannot be attached or scheduled in the available topology.
+
+RESOLUTION:
+- Fix the actual scheduling constraint.
+- Increase maximum node count if required.
+- Request additional Azure quota if necessary.
+- Resolve subnet IP exhaustion.
+- Select an appropriate VM SKU.
+- Verify Node Pool autoscaler configuration.
+
+IMPORTANT:
+Cluster Autoscaler does not simply scale because CPU utilization is high.
+It primarily scales when Pods cannot be scheduled due to insufficient node resources.
+
+PREVENTION:
+- Configure correct min/max values.
+- Monitor autoscaler events.
+- Maintain sufficient quota and subnet capacity.
+- Use suitable VM sizes for workload requirements.
+
+
+Q12. NODE POOL SHOWS PROVISIONING FAILED AFTER AN UPGRADE. HOW WILL YOU INVESTIGATE AND RECOVER IT?
+
+ANSWER:
+- First, check the Node Pool status.
+
+
+  az aks nodepool show \
+    --resource-group <rg> \
+    --cluster-name <aks-name> \
+    --name <nodepool> \
+    -o json
+
+- Check provisioningState and the latest error details.
+
+- Check AKS Activity Log from Azure Portal:
+  AKS Resource → Activity Log.
+
+- Check node health:
+
+  kubectl get nodes -o wide
+
+- Check Pod status:
+
+  kubectl get pods -A
+
+COMMON REASONS:
+
+1. AZURE VCPU QUOTA:
+   Insufficient regional or VM-family quota for new nodes.
+
+2. SUBNET IP EXHAUSTION:
+   Not enough IP addresses for replacement/surge nodes.
+
+3. VM SKU CAPACITY:
+   Requested VM size is unavailable in the selected region or zone.
+
+4. POD DISRUPTION BUDGET:
+   Existing Pods cannot be safely evicted during node draining.
+
+5. NETWORKING:
+   New nodes cannot establish required connectivity with the control plane.
+
+6. NODE IMAGE / KUBERNETES COMPATIBILITY:
+   Upgrade or node image provisioning encountered an error.
+
+7. RESOURCE PROVIDER OPERATION:
+   Azure-side provisioning operation failed or is still running.
+
+RESOLUTION:
+- Identify the exact Azure error from Activity Log and Node Pool provisioning details.
+- Resolve quota, IP availability or VM capacity issues.
+- Review Pod Disruption Budgets and workload scheduling.
+- Check whether another AKS operation is still running.
+- Once the root cause is fixed, retry the supported AKS node pool operation.
+
+IMPORTANT:
+- Do not repeatedly trigger upgrades without investigating the failure.
+- Do not manually delete VMSS instances from the MC_* resource group.
+- Do not assume a failed upgrade can simply be rolled back.
+- Follow the recovery procedure applicable to the actual failure state.
+
+PREVENTION:
+- Verify quota and subnet capacity before upgrades.
+- Configure appropriate max-surge settings.
+- Review Pod Disruption Budgets.
+- Test upgrades in non-production environments first.
+- Maintain a production upgrade plan.
+
+
+================================================================================================================
+                         IMPORTANT INTERVIEW COMMANDS
+================================================================================================================
+
+1. CHECK ALL NODES:
+   kubectl get nodes -o wide
+
+2. CHECK ALL PODS:
+   kubectl get pods -A
+
+3. CHECK PENDING PODS:
+   kubectl get pods -A --field-selector=status.phase=Pending
+
+4. CHECK POD DETAILS:
+   kubectl describe pod <pod-name> -n <namespace>
+
+5. CHECK NODE DETAILS:
+   kubectl describe node <node-name>
+
+6. CHECK NODE RESOURCE UTILIZATION:
+   kubectl top nodes
+
+7. CHECK POD RESOURCE UTILIZATION:
+   kubectl top pods -A
+
+8. CHECK EVENTS:
+   kubectl get events -A --sort-by=.lastTimestamp
+
+9. CHECK NODE POOLS:
+   az aks nodepool list -g <rg> --cluster-name <aks-name> -o table
+
+10. CHECK NODE POOL DETAILS:
+    az aks nodepool show -g <rg> --cluster-name <aks-name> -n <pool-name>
+
+11. CHECK AKS CLUSTER:
+    az aks show -g <rg> -n <aks-name> -o table
+
+12. CHECK PODS ON A PARTICULAR NODE:
+    kubectl get pods -A -o wide --field-selector spec.nodeName=<node-name>
+
+================================================================================================================
+                       MOST IMPORTANT CONCEPTS TO REMEMBER
+================================================================================================================
+
+1. PENDING POD       = Scheduling or resource availability issue.
+2. NOTREADY NODE     = Node health, kubelet, runtime or connectivity issue.
+3. CRASHLOOPBACKOFF  = Container repeatedly exits and Kubernetes retries it.
+4. OOMKILLED         = Container was terminated due to memory exhaustion.
+5. INSUFFICIENT CPU  = Requested CPU exceeds available allocatable CPU.
+6. INSUFFICIENT RAM  = Requested memory exceeds available allocatable memory.
+7. CORDON            = Prevents scheduling new Pods on a node.
+8. DRAIN             = Evicts eligible existing Pods from a node.
+9. AUTOSCALER        = Adds/removes nodes based on scheduling capacity.
+10. HPA              = Scales application Pod replicas.
+11. SYSTEM POOL      = Runs critical Kubernetes system workloads.
+12. USER POOL        = Runs application workloads.
+
+================================================================================================================
+END OF SECTION 1
+================================================================================================================

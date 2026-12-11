@@ -1,0 +1,264 @@
+
+
+============================================================
+          TOPIC 02 - AKS COMPUTE & INFRASTRUCTURE
+============================================================
+
+1. VMSS (VIRTUAL MACHINE SCALE SET)
+------------------------------------------------------------
+- VMSS = Azure service used to deploy and manage a group of
+  identical Virtual Machines.
+- AKS uses VMSS to manage Worker Nodes in VMSS-based node pools.
+- Each VM in the VMSS represents a Worker Node in Kubernetes.
+- AKS manages the VM lifecycle according to node pool settings.
+
+Example:
+  AKS Cluster
+      |
+      +---- System Node Pool
+      |         |
+      |         +---- VMSS
+      |                 |
+      |                 +---- Worker VM 1
+      |                 +---- Worker VM 2
+      |
+      +---- User Node Pool
+                |
+                +---- VMSS
+                        |
+                        +---- Worker VM 1
+                        +---- Worker VM 2
+
+WHY VMSS?
+- Manage multiple Worker VMs together.
+- Add or remove VM instances.
+- Supports node pool scaling.
+- Supports multiple node pools and Windows node pools.
+
+NOTE:
+- VMSS is a common AKS compute model, but AKS also supports
+  Virtual Machines node pools.
+- Do not manually modify AKS-managed VMSS settings.
+
+2. HOW AKS PROVISIONS WORKER NODES
+------------------------------------------------------------
+- During AKS creation, we configure the initial System Node Pool.
+- AKS provisions the required Azure VM instances.
+- These VMs are registered as Kubernetes Worker Nodes.
+- Additional User Node Pools can be added when required.
+- Each node pool has its own compute configuration.
+
+Example:
+  AKS Cluster
+      |
+      +---- System Pool (2 Nodes)
+      |
+      +---- User Pool (3 Nodes)
+
+  Total = 5 Worker Node VMs
+
+IMPORTANT:
+- Control Plane is Azure-managed.
+- Worker Node VMs run in the customer's Azure subscription.
+- Worker Node VMs are billed as Azure Virtual Machines.
+
+3. NODE VM SIZE (CPU / RAM)
+------------------------------------------------------------
+- VM size determines the compute capacity of each Worker Node.
+- It defines:
+    CPU  = vCPUs available
+    RAM  = Memory available
+    Disk = Supported storage configuration
+
+Example:
+  Standard_D4s_v5
+      |
+      +---- 4 vCPUs
+      +---- 16 GiB RAM
+
+WHY VM SIZE MATTERS?
+- Small VM size may not handle application workload requirements.
+- Large VM size provides more compute capacity but costs more.
+- Kubernetes also reserves some CPU and memory for node operations.
+- Therefore, total VM resources != resources available to Pods.
+
+PRACTICAL:
+- Choose VM size according to application resource requirements.
+- Consider the number of Pods expected on each node.
+- VM size cannot normally be changed on an existing node pool.
+  Create a new node pool and migrate workloads when resizing.
+
+4. NODE POOL CONFIGURATION
+------------------------------------------------------------
+A Node Pool is a group of Worker Nodes sharing common configuration.
+
+Common configurations:
+  - Node Pool Name
+  - VM Size
+  - Node Count
+  - OS Type
+  - OS SKU / Image
+  - Availability Zones
+  - Autoscaling settings
+  - OS Disk configuration
+
+Example:
+  System Pool:
+    Name       = systempool
+    VM Size    = Standard_D4s_v5
+    Node Count = 2
+    OS         = Linux
+
+  User Pool:
+    Name       = apppool
+    VM Size    = Standard_D8s_v5
+    Node Count = 3
+    OS         = Linux
+
+WHY MULTIPLE NODE POOLS?
+- Different workloads may need different CPU/RAM.
+- Separate application workloads from system workloads.
+- Support different operating systems.
+- Provide workload isolation.
+
+5. LINUX vs WINDOWS NODE POOLS
+------------------------------------------------------------
+LINUX NODE POOL:
+- Runs Linux-based container workloads.
+- Commonly used for .NET, Java, Python, Angular hosting etc.
+- System Node Pool must use Linux.
+
+WINDOWS NODE POOL:
+- Runs Windows-based container workloads.
+- Used when applications require Windows containers.
+- Windows Node Pools are User Node Pools.
+- A cluster must have Windows support configured.
+
+IMPORTANT:
+- Linux and Windows containers cannot run interchangeably
+  on the same OS Worker Node.
+- Choose the OS according to the container image requirement.
+- Windows Node Pools may cost more depending on VM and licensing.
+
+6. AVAILABILITY ZONES
+------------------------------------------------------------
+- Availability Zones are physically separate datacenter locations
+  within an Azure region.
+- AKS can distribute Worker Nodes across multiple zones.
+- Helps reduce impact if one availability zone goes down.
+
+Example:
+  Azure Region
+      |
+      +---- Zone 1 ---- Worker Node 1
+      |
+      +---- Zone 2 ---- Worker Node 2
+      |
+      +---- Zone 3 ---- Worker Node 3
+
+WHY?
+- Improves infrastructure availability.
+- Helps workloads continue running during a zone failure,
+  provided replicas and capacity exist in other zones.
+
+IMPORTANT:
+- Availability Zones are optional and depend on region/VM SKU.
+- Zone configuration cannot be changed on an existing node pool.
+- You may need a new node pool and workload migration.
+- Running nodes across zones may cost more due to additional
+  VM capacity and cross-zone data transfer where applicable.
+
+7. CLUSTER AUTOSCALER (NODE SCALING)
+------------------------------------------------------------
+- Cluster Autoscaler automatically increases or decreases
+  the number of Worker Nodes in a Node Pool.
+- It monitors Pods that cannot be scheduled due to insufficient
+  available resources.
+- If additional capacity is needed, it scales out the node pool.
+- When nodes are underutilized and workloads can move safely,
+  it can scale in the node pool.
+
+Example:
+  Minimum Nodes = 2
+  Maximum Nodes = 5
+
+  Current Nodes = 2
+       |
+       v
+  More workload arrives
+       |
+       v
+  Pods cannot be scheduled due to insufficient resources
+       |
+       v
+  Cluster Autoscaler scales up
+       |
+       v
+  Current Nodes = 3
+
+IMPORTANT:
+- Cluster Autoscaler works at NODE level.
+- HPA works at POD level.
+- Autoscaling may increase Azure VM costs.
+- Minimum and maximum node counts are configurable.
+
+8. NODE UPGRADES, OS UPGRADES & MAINTENANCE
+------------------------------------------------------------
+KUBERNETES VERSION UPGRADE:
+- Updates the Kubernetes version on the Control Plane and
+  Worker Node Pools.
+- Node pools can be upgraded individually or together.
+
+NODE OS IMAGE UPGRADE:
+- Updates the OS image used by Worker Nodes.
+- Includes OS and node component updates/security fixes.
+- Can be managed using node OS image upgrade channels.
+
+NODE MAINTENANCE:
+- Maintenance windows help schedule planned upgrades.
+- During node upgrades, workloads may be moved to other nodes.
+- AKS uses node draining and replacement/reimage operations
+  depending on the upgrade operation.
+
+IMPORTANT:
+- Plan enough available node capacity during upgrades.
+- Use multiple application replicas where availability matters.
+- Pod Disruption Budgets can help control voluntary disruptions.
+- AKS Automatic manages more upgrade operations by default.
+- AKS Standard provides more direct control over upgrade settings.
+
+============================================================
+INTERVIEW QUICK REVISION
+============================================================
+
+Q1. What is VMSS in AKS?
+    Azure service used to manage a group of Worker VMs
+    for VMSS-based AKS node pools.
+
+Q2. What is a Node Pool?
+    A group of Worker Nodes sharing common configuration.
+
+Q3. Can we change the VM size of an existing Node Pool?
+    Not directly. Create a new Node Pool, migrate workloads,
+    and then remove the old Node Pool.
+
+Q4. Why do we use multiple Node Pools?
+    Different workloads may require different VM sizes,
+    operating systems or workload isolation.
+
+Q5. What is the difference between HPA and Cluster Autoscaler?
+    HPA        = Scales the number of Pods.
+    Autoscaler = Scales the number of Worker Nodes.
+
+Q6. Why use Availability Zones?
+    To distribute infrastructure across separate datacenters
+    and improve availability during zone failures.
+
+Q7. Can a System Node Pool use Windows?
+    No. AKS System Node Pools must use Linux.
+
+Q8. Who pays for Worker Node VMs?
+    Worker Node VMs are billed to the customer's Azure
+    subscription as standard Azure VMs.
+
+============================================================

@@ -1,0 +1,143 @@
+CHECKOV, TFSEC & TFLINT – BUILT-IN RULES vs ICMS PROJECT-SPECIFIC RULES
+================================================================================
+
+1. CHECKOV (IaC Security Scanning)
+Purpose: Identifies security misconfigurations in Terraform code before deploying Azure resources.
+
+BUILT-IN RULES (Already provided by Checkov):
+------------------------------------------------
+- CKV_AZURE_3  : Storage Account should use HTTPS traffic only.
+- CKV_AZURE_4  : Storage Account should use secure transfer.
+- CKV_AZURE_5  : Storage Account should have network rules configured.
+- CKV_AZURE_6  : Storage Account should have public access disabled.
+- CKV_AZURE_44 : Key Vault should have purge protection enabled.
+
+ICMS PROJECT-SPECIFIC RULES (Illustrative custom policies):
+------------------------------------------------
+- Storage Account must not allow public network access.
+- Key Vault must have soft delete and purge protection enabled.
+- Azure SQL Database must not allow public network access.
+- NSG must not allow unrestricted inbound access from 0.0.0.0/0 on sensitive ports.
+
+IDENTIFIED MISCONFIGURATION (Example):
+------------------------------------------------
+Checkov detected: CKV_AZURE_6
+Resource       : azurerm_storage_account.tfstate
+Issue          : Public network access is enabled.
+Result         : FAILED
+
+Recommendation : Disable public network access and use Private Endpoint.
+
+
+2. TFSEC (Terraform Security Scanning)
+Purpose: Identifies security vulnerabilities and misconfigurations in Terraform code.
+
+BUILT-IN RULES (Already provided by tfsec):
+------------------------------------------------
+- azure-storage-default-action-deny
+  : Storage Account network rules should deny traffic by default.
+
+- azure-keyvault-no-purge
+  : Key Vault should have purge protection enabled.
+
+- azure-sql-server-no-public-access
+  : Azure SQL Server should not allow public network access.
+
+- azure-container-limit-authorized-ips
+  : Container registry access should be restricted by IP.
+
+ICMS PROJECT-SPECIFIC RULES (Illustrative custom checks):
+------------------------------------------------
+- Storage Account must use private network access.
+- Azure SQL must use Private Endpoint.
+- Key Vault must use Managed Identity for application access.
+- NSG must not expose SSH (22) and RDP (3389) to the internet.
+
+IDENTIFIED MISCONFIGURATION (Example):
+------------------------------------------------
+Rule           : azure-storage-default-action-deny
+Resource       : azurerm_storage_account.backend
+Issue          : Network default action is set to Allow.
+Result         : FAILED
+
+Recommendation : Change default network action to Deny.
+
+
+3. TFLINT (Terraform Linting)
+Purpose: Identifies Terraform coding issues, invalid configurations and provider-specific mistakes.
+
+BUILT-IN RULES (Already provided by TFLint):
+------------------------------------------------
+- terraform_deprecated_interpolation
+  : Detects deprecated Terraform interpolation syntax.
+
+- terraform_unused_declarations
+  : Detects unused variables, locals and other declarations.
+
+- terraform_required_version
+  : Checks whether Terraform version constraints are configured.
+
+- terraform_naming_convention
+  : Checks naming conventions for Terraform declarations.
+
+- azurerm_resource_missing_tags
+  : Detects Azure resources without required tags (AzureRM plugin rule).
+
+ICMS PROJECT-SPECIFIC RULES (Illustrative custom checks):
+------------------------------------------------
+- All Azure resources must follow ICMS naming conventions.
+- All resources must have Environment, Project and Owner tags.
+- Production resources must use approved Azure regions.
+- Terraform modules must use approved provider versions.
+
+IDENTIFIED MISCONFIGURATION (Example):
+------------------------------------------------
+Rule           : azurerm_resource_missing_tags
+Resource       : azurerm_resource_group.icms
+Issue          : Required tags are missing.
+Result         : FAILED
+
+Recommendation : Add Environment, Project and Owner tags.
+
+
+================================================================================
+QUICK INTERVIEW DIFFERENCE
+================================================================================
+
+CHECKOV : Checks Terraform code against security and compliance policies.
+TFSEC   : Checks Terraform code for security vulnerabilities and misconfigurations.
+TFLINT  : Checks Terraform code for syntax-related issues, coding standards and provider-specific mistakes.
+
+================================================================================
+ICMS PROJECT – HOW WE USE THEM
+================================================================================
+
+1. TFLint  --> Terraform linting and coding standards.
+2. Checkov --> Terraform security scanning and custom security policies.
+3. tfsec   --> Not included in our ICMS tool stack; another tool with a similar
+               security-scanning purpose.
+
+PIPELINE FLOW:
+               Terraform Code
+                     |
+                     v
+                  TFLint
+                     |
+                     v
+                  Checkov
+                     |
+                     v
+                Terraform Plan
+                     |
+                     v
+                Manual Approval
+                     |
+                     v
+                Terraform Apply
+
+NOTE:
+- Built-in rules come with the tools and their plugins.
+- Custom rules are created by the project team according to project requirements.
+- The ICMS-specific rules above are examples of what our team could define,
+  not a claim that every listed custom rule has already been implemented.
+================================================================================

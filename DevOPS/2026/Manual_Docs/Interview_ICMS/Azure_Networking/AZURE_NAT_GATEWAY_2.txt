@@ -1,0 +1,284 @@
+============================================================
+1. WHAT IS AZURE NAT GATEWAY?
+============================================================
+- Azure NAT Gateway is a fully managed Azure networking service that provides scalable outbound internet connectivity for resources in an Azure Virtual Network (VNet).
+- It allows private resources, such as Virtual Machines (VMs), to connect to public internet endpoints without needing a public IP address on each VM.
+- NAT stands for Network Address Translation.
+- NAT Gateway is associated with a subnet. It translates the private source IP address and source port of an outbound connection into a public IP address and an available public source port.
+- It is designed for outbound connectivity. It does not allow an internet user to start a new, unsolicited connection to a private VM.
+Example:
+  VM Private IP  : 10.0.1.4
+  NAT Gateway IP : 20.10.10.5
+  Destination    : Google (public internet endpoint)
+  Before NAT     : 10.0.1.4:50000 -> Google:443
+  After NAT      : 20.10.10.5:62001 -> Google:443
+IMPORTANT:
+- The VM keeps its private IP address (10.0.1.4).
+- NAT Gateway changes the source address and port on the outbound connection. It does not permanently change the VM's private IP.
+- The public IP is used by the remote server as the source IP for that outbound connection.
+============================================================
+2. WHY DO WE NEED NAT GATEWAY?
+============================================================
+- Imagine a company has 50 private VMs in an Azure VNet.
+- These VMs need internet access to download software packages, install updates, call external APIs and reach other public services.
+- The company does not want to assign a public IP address to every VM.
+- NAT Gateway allows multiple private resources in an associated subnet to share one or more public IP addresses for outbound internet connections.
+- This gives the company a predictable outbound public IP address that can be added to an external service's allowlist.
+Example:
+  VM-1 (10.0.1.4)  \
+  VM-2 (10.0.1.5)   \
+  VM-3 (10.0.1.6)    ---> NAT Gateway ---> Public IP ---> Internet
+  VM-4 (10.0.1.7)   /
+  VM-5 (10.0.1.8)  /
+IMPORTANT:
+- The VMs do not need individual public IP addresses for this outbound access.
+- NAT Gateway does not make the VMs directly reachable from the internet.
+============================================================
+3. HOW DOES NAT GATEWAY WORK?
+============================================================
+- NAT Gateway uses Source Network Address Translation (SNAT) for outbound connections.
+- When a VM sends a request to the internet, NAT Gateway changes the private source IP address to one of its public IP addresses and assigns an available source port.
+Example:
+  BEFORE NAT:
+  Source IP        : 10.0.1.4
+  Source Port      : 50000
+  Destination IP   : 142.250.183.14
+  Destination Port : 443
+  AFTER NAT:
+  Source IP        : 20.10.10.5
+  Source Port      : 62001
+  Destination IP   : 142.250.183.14
+  Destination Port : 443
+- The destination server sees the request as coming from 20.10.10.5.
+- The destination server sends its response to that public IP and port.
+- NAT Gateway uses the connection mapping to translate the response back to the original private VM.
+- The VM receives the response without needing its own public IP.
+IMPORTANT:
+- SNAT changes the source IP address and source port.
+- The destination IP address and destination port normally remain unchanged.
+- Return traffic is translated back only when it belongs to an existing outbound connection.
+============================================================
+4. WHAT IS SNAT?
+============================================================
+SNAT = Source Network Address Translation.
+- SNAT changes the source IP address (and, when required, the source port) of an outgoing connection.
+- It allows a private resource to communicate with a public internet endpoint without exposing its private IP address to that endpoint.
+- Multiple private resources can share the same public IP address. Different source ports help distinguish connections to the same destination endpoint.
+IMPORTANT:
+- Azure NAT Gateway uses SNAT for outbound internet connections.
+- Do not memorize the statement "NAT Gateway does not do DNAT" without the return-traffic exception. See the next section.
+============================================================
+5. DOES NAT GATEWAY SUPPORT DNAT?
+============================================================
+- NAT Gateway does not support DNAT for creating new inbound connections or for port forwarding to a private VM.
+- However, Azure documentation describes reverse destination translation (DNAT) for response packets that belong to an outbound connection started by a resource in the subnet.
+- In simple terms, NAT Gateway allows the reply to an outbound request to come back to the correct private VM. It does not allow an unknown internet user to start a fresh connection to that VM.
+Example:
+  VM starts an outbound HTTPS request
+       |
+       v
+  NAT Gateway translates the source IP/port
+       |
+       v
+  Internet server sends a reply
+       |
+       v
+  NAT Gateway reverses the translation
+       |
+       v
+  Original VM receives the reply
+  New internet-initiated connection ---> NAT Gateway ---> NOT ALLOWED
+IMPORTANT:
+- Interview wording: "NAT Gateway supports outbound SNAT and reverse translation for return packets of an existing outbound connection. It does not support unsolicited inbound connections or inbound port forwarding."
+- For inbound publishing using DNAT, use a suitable service such as Azure Firewall or another appropriate inbound solution.
+============================================================
+6. WHERE DO WE ASSOCIATE NAT GATEWAY?
+============================================================
+- NAT Gateway is associated with an Azure subnet. It is not attached directly to an individual VM or Network Interface Card (NIC).
+- Resources in the associated subnet can use the NAT Gateway for internet-bound outbound connectivity, provided routing and security rules do not block the traffic.
+Example:
+  VNet: 10.0.0.0/16
+    |
+    |--- Web Subnet (10.0.1.0/24) -- NAT Gateway
+    |        |-- VM-1
+    |        |-- VM-2
+    |
+    |--- App Subnet (10.0.2.0/24)
+    |        |-- VM-3
+    |        |-- VM-4
+    |
+    |--- DB Subnet (10.0.3.0/24)
+- In this example, only the Web Subnet is associated with this NAT Gateway.
+- VM-1 and VM-2 can use it for outbound internet connectivity.
+- VM-3 and VM-4 do not use this NAT Gateway because their subnet is not associated with it.
+IMPORTANT:
+- One NAT Gateway can be associated with multiple subnets in the same VNet.
+- A NAT Gateway cannot span multiple VNets.
+- A subnet can have only one NAT Gateway associated with it.
+- A NAT Gateway can be associated with up to 800 subnets in one VNet.
+- NAT Gateway cannot be associated with a gateway subnet.
+============================================================
+7. DOES NAT GATEWAY REQUIRE A UDR OR ROUTE TABLE?
+============================================================
+- No. You do not need to create a User Defined Route (UDR) just to use NAT Gateway for normal internet-bound outbound traffic.
+- When NAT Gateway is associated with a subnet and has at least one public IP address or public IP prefix attached, it becomes the subnet's default next hop for internet-destined traffic.
+- Azure automatically directs internet-bound outbound traffic through NAT Gateway. No extra route-table configuration is required.
+IMPORTANT:
+- A UDR that sends 0.0.0.0/0 to a Virtual Network Appliance (NVA), such as Azure Firewall, or to a Virtual Network Gateway overrides the normal system internet route. In that case, traffic follows the UDR to that next hop instead of going directly through the subnet's NAT Gateway.
+- In a common Firewall + NAT Gateway design, workload-subnet UDRs send traffic to Azure Firewall. NAT Gateway is associated with AzureFirewallSubnet to provide scalable outbound SNAT after the firewall has inspected the traffic.
+- Network Security Group (NSG) rules can also block outbound traffic. NAT Gateway does not bypass NSG rules.
+============================================================
+8. DOES NAT GATEWAY INSPECT OR FILTER TRAFFIC?
+============================================================
+- No. NAT Gateway is not a firewall and does not provide traffic inspection or security filtering.
+- It does not provide network rules, application rules, URL filtering or threat detection.
+- It does not inspect HTTP or HTTPS content.
+- Its job is to provide outbound connectivity and perform address/port translation.
+IMPORTANT:
+- NAT Gateway = Outbound connectivity and SNAT.
+- Azure Firewall = Network traffic control, filtering and inspection.
+============================================================
+9. NAT GATEWAY VS AZURE FIREWALL
+============================================================
+NAT GATEWAY:
+1. NAT Gateway provides scalable outbound internet connectivity.
+2. It performs SNAT for outbound connections and reverse translation for their return packets. It does not provide inbound port forwarding.
+3. It does not inspect or filter traffic.
+4. It does not use firewall network or application rules.
+5. It is associated with subnets.
+6. It provides static public outbound IP addresses through attached public IP resources or prefixes.
+AZURE FIREWALL:
+1. Azure Firewall is a managed network security service.
+2. It can control outbound traffic and support inbound publishing through DNAT rules.
+3. It supports SNAT and DNAT.
+4. It supports network rules and application rules; its available inspection features depend on the Firewall SKU and configuration.
+5. It can be deployed centrally in a Hub VNet in a Hub-and-Spoke architecture.
+IMPORTANT DIFFERENCE:
+- NAT Gateway provides outbound connectivity; it does not decide which websites or destinations are allowed.
+- Azure Firewall can inspect and allow or deny traffic based on configured rules.
+- They are not always alternatives. An architecture can use Azure Firewall for inspection and NAT Gateway for scalable SNAT.
+============================================================
+10. WHY USE NAT GATEWAY IF AZURE FIREWALL ALSO SUPPORTS SNAT?
+============================================================
+- Both services can provide SNAT, but they solve different problems.
+- Azure Firewall is used when the company needs centralized traffic control, filtering and inspection.
+- NAT Gateway is used when the company needs scalable outbound connectivity and predictable public source IP addresses without firewall inspection.
+SCENARIO A:
+  Requirement:
+  - Private VMs need internet access.
+  - VMs must not have individual public IP addresses.
+  - External services require a known outbound public IP.
+  - The company does not need traffic inspection.
+  Solution:
+  - Associate NAT Gateway with the required subnet.
+  - Attach a public IP address or public IP prefix to NAT Gateway.
+  - Ensure NSG rules and routing allow the required outbound traffic.
+SCENARIO B:
+  Requirement:
+  - Private VMs need internet access.
+  - The company wants to inspect and filter outbound traffic.
+  Solution:
+  - Route workload-subnet internet traffic to Azure Firewall using a UDR.
+  - Associate NAT Gateway with AzureFirewallSubnet to scale the firewall's outbound SNAT capacity, when required.
+  - Azure Firewall inspects the traffic; NAT Gateway provides the final outbound public IP translation.
+IMPORTANT:
+- In this combined design, NAT Gateway is associated with AzureFirewallSubnet, not normally with the workload subnet whose UDR sends traffic to the firewall.
+- This design avoids double NAT. Azure Firewall sends internet-bound traffic using its private interface, and NAT Gateway performs the outbound SNAT.
+============================================================
+11. NAT GATEWAY PUBLIC IP AND SNAT PORTS
+============================================================
+- To provide outbound internet connectivity, an operational NAT Gateway needs at least one public IP address or public IP prefix attached, as well as at least one associated subnet.
+- The public IP address is the source IP seen by the public destination.
+- Each public IPv4 address provides 64,512 SNAT ports.
+- A NAT Gateway supports up to 16 IPv4 public IP addresses, or an equivalent combination of supported public IP prefixes and addresses within the 16-address limit.
+- This provides up to 1,032,192 IPv4 SNAT ports when 16 public IPv4 addresses are used.
+- NAT Gateway dynamically allocates SNAT ports across the associated subnet or subnets based on connection demand.
+IMPORTANT:
+- A new connection to the same destination endpoint needs a distinct SNAT port so that the connection can be identified.
+- The same SNAT port can be reused for connections to different destination endpoints when possible.
+- If available SNAT capacity becomes exhausted, new outbound connections can fail.
+- Monitor NAT Gateway metrics in Azure Monitor when troubleshooting outbound connection failures.
+============================================================
+12. NAT GATEWAY SKUS
+============================================================
+Azure NAT Gateway has two SKUs: Standard and StandardV2.
+1. STANDARD
+- Supports outbound SNAT for TCP and UDP.
+- Supports IPv4 public IP addresses and prefixes.
+- Does not support availability-zone redundancy.
+- Supports up to 16 IPv4 public IP addresses (or an equivalent supported prefix/address combination).
+2. STANDARDV2
+- Supports TCP, UDP and ICMP Echo Request/Reply (ping).
+- Supports IPv4 and IPv6, including NAT64 functionality.
+- Supports availability-zone redundancy.
+- Supports up to 16 IPv4 and up to 16 IPv6 public IP addresses, subject to the SKU's supported configuration.
+- Provides higher throughput than Standard.
+- Supports flow logs.
+IMPORTANT:
+- Standard does not provide zone redundancy.
+- StandardV2 supports zone redundancy.
+- Match the NAT Gateway SKU with the public IP SKU and other supported configuration requirements. Standard and StandardV2 public IP resources are not interchangeable.
+============================================================
+13. IMPORTANT CHARACTERISTICS
+============================================================
+- NAT Gateway is a fully managed Azure networking service.
+- It provides outbound internet connectivity for resources in associated subnets.
+- It uses SNAT for outbound connections.
+- It reverses the translation for response packets belonging to an existing outbound connection.
+- It does not allow unsolicited inbound connections or inbound port forwarding.
+- It is associated at the subnet level, not directly with a VM or NIC.
+- Multiple subnets in the same VNet can use one NAT Gateway.
+- A NAT Gateway cannot be associated with multiple VNets.
+- Individual VMs do not need public IP addresses for outbound access through NAT Gateway.
+- No UDR is required for normal internet-bound outbound traffic.
+- A UDR to an NVA or Virtual Network Gateway can change the traffic path.
+- NAT Gateway does not inspect or filter traffic.
+- Each public IPv4 address provides 64,512 SNAT ports.
+- A NAT Gateway supports up to 16 IPv4 public IP addresses or an equivalent supported prefix/address combination.
+============================================================
+14. INTERVIEW-READY ANSWER
+============================================================
+Question: What is Azure NAT Gateway and why do we use it?
+Answer:
+Azure NAT Gateway is a fully managed Azure networking service that provides scalable outbound internet connectivity to resources in an Azure Virtual Network. It is associated with a subnet and uses Source Network Address Translation (SNAT) to translate the private source IP address and source port of an outbound connection into a public IP address and port. This allows multiple private VMs to access public internet endpoints without assigning a public IP address to every VM. Each public IPv4 address provides 64,512 SNAT ports, and NAT Gateway dynamically allocates ports based on connection demand. It also translates response packets back to the original private resource. NAT Gateway does not allow unsolicited inbound connections or inbound port forwarding, and it does not inspect or filter traffic. If traffic inspection is required, we use a service such as Azure Firewall.
+============================================================
+15. QUICK REVISION
+============================================================
+NAT Gateway       : Managed outbound internet connectivity
+NAT               : Network Address Translation
+Outbound SNAT     : Supported
+Return translation: Supported for replies to existing outbound connections
+Inbound DNAT      : Not supported for new inbound connections / port forwarding
+Association       : Subnet level
+VNet scope        : One VNet only
+VM Public IP      : Not required for NAT Gateway outbound access
+Public IP         : Required for operational internet connectivity
+UDR               : Not required for normal internet egress
+UDR to NVA/VNG    : Can override the default internet route
+Traffic Inspection: Not supported
+Traffic Filtering : Not supported
+SNAT Ports        : 64,512 per public IPv4 address
+Maximum IPv4 IPs  : 16 (or supported equivalent prefix/address combination)
+SKUs              : Standard and StandardV2
+Standard          : IPv4; TCP and UDP; no zone redundancy
+StandardV2        : IPv4/IPv6; TCP, UDP, ICMP echo; zone redundancy
+ONE LINE TO REMEMBER:
+NAT Gateway lets private Azure resources initiate outbound internet connections through shared, predictable public IP addresses, while keeping their private IP addresses and without assigning public IPs to each VM.
+============================================================
+MICROSOFT LEARN REFERENCES
+============================================================
+- NAT Gateway resource and architecture:
+  https://learn.microsoft.com/en-us/azure/nat-gateway/nat-gateway-resource
+- Design virtual networks with NAT Gateway:
+  https://learn.microsoft.com/en-us/azure/nat-gateway/nat-gateway-design
+- SNAT with Azure NAT Gateway:
+  https://learn.microsoft.com/en-us/azure/nat-gateway/nat-gateway-snat
+- NAT Gateway FAQs (routing, public IPs and subnet limits):
+  https://learn.microsoft.com/en-us/azure/nat-gateway/faq
+- NAT Gateway SKUs:
+  https://learn.microsoft.com/en-us/azure/nat-gateway/nat-sku
+- Scale SNAT ports with Azure NAT Gateway and Azure Firewall:
+  https://learn.microsoft.com/en-us/azure/firewall/integrate-with-nat-gateway
+- Azure Firewall and traffic inspection:
+  https://learn.microsoft.com/en-us/azure/networking/design-guide/azure-firewall
+============================================================

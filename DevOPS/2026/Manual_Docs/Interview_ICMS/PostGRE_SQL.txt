@@ -1,0 +1,639 @@
+```text
+================================================================================
+       POSTGRESQL OPERATIONS - BACKUP, RESTORE, REPLICATION & PERFORMANCE
+================================================================================
+
+01. POSTGRESQL OPERATIONAL FUNDAMENTALS
+--------------------------------------------------------------------------------
+- PostgreSQL administration involves maintaining database availability,
+  protecting data, recovering from failures, managing replication and
+  monitoring database performance.
+- Two deployment models are important:
+
+  1. SELF-MANAGED POSTGRESQL:
+     PostgreSQL installed directly on an Ubuntu/Linux VM.
+     Infrastructure Engineer manages OS, PostgreSQL installation, storage,
+     backup scheduling, replication, monitoring and recovery.
+
+  2. AZURE DATABASE FOR POSTGRESQL - FLEXIBLE SERVER:
+     Microsoft manages the underlying database infrastructure, automated
+     backups and managed service operations.
+     Infrastructure Engineer manages server configuration, backup policies,
+     restore operations, replication, networking and monitoring.
+
+IMPORTANT DIFFERENCE:
+  Self-managed PostgreSQL = We manage the database server and its operations.
+  Azure Flexible Server  = Microsoft manages the underlying infrastructure
+                           and automated backup mechanism.
+
+================================================================================
+02. POSTGRESQL BACKUP - SELF-MANAGED (UBUNTU VM)
+--------------------------------------------------------------------------------
+- A backup is a separate copy of database data that can be used to recover
+  information after accidental deletion, corruption or server failure.
+- PostgreSQL supports logical and physical backup approaches.
+
+A. LOGICAL BACKUP
+   - Exports database objects and data into a SQL script or archive file.
+   - Main tools: pg_dump (single database), pg_dumpall (multiple databases
+     and global objects such as roles).
+   - Useful for database migration, individual database recovery and
+     transferring data between PostgreSQL servers.
+
+   IMPORTANT COMMANDS:
+
+   1. Plain SQL Backup:
+      pg_dump -U postgres -d mydb -F p > mydb_backup.sql
+
+      -F p = Plain SQL format.
+
+   2. Custom Format Backup:
+      pg_dump -U postgres -d mydb -F c -f mydb_backup.dump
+
+      -F c = Custom archive format;  
+
+   3. Directory Format Backup:
+      pg_dump -U postgres -d mydb -F d -j 4 -f mydb_backup_dir
+
+      -F d = Directory format.
+      -j 4 = Uses four parallel jobs.
+
+B. PHYSICAL BACKUP
+   - Copies the actual PostgreSQL database files rather than exporting
+     individual database objects.
+   - Main tool: pg_basebackup.
+   - Used for creating a physical copy of a PostgreSQL cluster, initializing
+     standby servers and supporting physical recovery.
+   - For Point-in-Time Recovery, physical backups are combined with
+     continuously archived WAL (Write-Ahead Log) files.
+
+C. WAL ARCHIVING
+   - WAL records every database change before the corresponding data pages
+     are written to the main database files.
+   - PostgreSQL can archive completed WAL segments to separate storage.
+   - Physical base backup + required WAL archives enables recovery to
+     a specific transaction time.
+
+   REMEMBER:
+   pg_dump        = Logical backup.
+   pg_basebackup  = Physical backup.
+   WAL Archiving  = Preserves transaction logs for recovery.
+
+D. BACKUP STORAGE
+   - Store backups separately from the PostgreSQL VM and database disk.
+   - Examples: Separate backup disk, remote backup server or Azure Blob Storage.
+   - Keep multiple backup copies and periodically verify that they can
+     actually be restored.
+
+================================================================================
+03. POSTGRESQL RESTORE - SELF-MANAGED (UBUNTU VM)
+--------------------------------------------------------------------------------
+- Restore means recovering database data from a previously created backup.
+- The restore command depends on the backup format.
+
+A. RESTORE PLAIN SQL BACKUP:
+   psql -U postgres -d mydb -f mydb_backup.sql
+
+   - Used for SQL script backups created with pg_dump -F p.
+
+B. RESTORE CUSTOM FORMAT BACKUP:
+   pg_restore -U postgres -d mydb mydb_backup.dump
+
+   - Used for custom-format archives created with pg_dump -F c.
+
+C. RESTORE DIRECTORY FORMAT:
+   pg_restore -U postgres -d mydb -j 4 mydb_backup_dir
+
+   - Uses four parallel jobs to speed up restoration.
+
+D. RESTORE FULL DATABASE CLUSTER:
+   - Physical recovery uses a physical base backup and the required WAL files.
+   - The PostgreSQL data directory is restored using the appropriate
+     PostgreSQL recovery procedure.
+   - This is different from restoring an individual database using pg_restore.
+
+IMPORTANT DIFFERENCE:
+   psql       = Executes SQL scripts.
+   pg_restore = Restores custom, directory and tar-format archives.
+   pg_basebackup = Creates physical cluster backups; it is not a restore tool.
+
+PRACTICAL CHECKS AFTER RESTORE:
+   [ ] Verify PostgreSQL service is running.
+   [ ] Verify database and table availability.
+   [ ] Check user roles and permissions.
+   [ ] Verify application database connectivity.
+   [ ] Check database logs for restore errors.
+   [ ] Validate application data and transactions.
+
+================================================================================
+04. POSTGRESQL REPLICATION - SELF-MANAGED
+--------------------------------------------------------------------------------
+- Replication maintains a copy of database changes on another PostgreSQL
+  server by transferring changes from a primary server to a standby server.
+- WHY: Improves availability, supports disaster recovery and allows read
+  workloads to be distributed across multiple database servers.
+
+A. PRIMARY-STANDBY ARCHITECTURE
+
+   PRIMARY POSTGRESQL SERVER
+          |
+       WAL RECORDS
+          |
+     Replication Stream
+          |
+          |
+   STANDBY POSTGRESQL SERVER
+          |
+       Replicated Data
+
+   Primary = Handles normal read/write operations.
+   Standby = Maintains replicated data and normally remains read-only
+             while operating as a physical standby.
+
+B. STREAMING REPLICATION (PHYSICAL)
+   - Continuously streams WAL records from the primary to the standby.
+   - Copies changes at the physical database cluster level.
+   - Commonly used for high availability and disaster recovery.
+   - Can operate asynchronously or synchronously depending on configuration.
+
+C. LOGICAL REPLICATION
+   - Replicates selected database changes using publications and subscriptions.
+   - Uses logical decoding of WAL records.
+   - Allows selected tables/data to be replicated instead of the entire
+     physical database cluster.
+   - Useful for selective data distribution and migration scenarios.
+
+IMPORTANT DIFFERENCE:
+   Physical Replication = Replicates database changes at cluster level.
+   Logical Replication  = Replicates selected database changes.
+
+D. REPLICATION LAG
+   - Replication lag means the standby has not yet applied all changes
+     available on the primary.
+   - Causes include network latency, heavy write workloads and slow
+     standby processing.
+   - Monitor replication lag and standby health.
+
+E. FAILOVER
+   - If the primary server fails, the standby can be promoted to become
+     the new primary.
+   - After promotion, applications must connect to the new primary.
+   - Failover and application connection switching must be planned and tested.
+
+IMPORTANT:
+   Replication is NOT a replacement for backup.
+   Accidental deletion or incorrect updates can also replicate to standby.
+   Backups are still required for historical data recovery.
+
+================================================================================
+05. AZURE POSTGRESQL - AUTOMATED BACKUP
+--------------------------------------------------------------------------------
+SERVICE: Azure Database for PostgreSQL - Flexible Server
+
+- Microsoft automatically performs server backups using data snapshots
+  and WAL (Write-Ahead Log) transaction log backups.
+- The first snapshot is a full backup; subsequent daily snapshots are
+  differential backups.
+- WAL backups support Point-in-Time Recovery (PITR).
+- Default retention = 7 days; configurable up to 35 days.
+- Backups are encrypted at rest using AES-256 encryption.
+
+BACKUP STORAGE OPTIONS:
+
+1. LOCALLY REDUNDANT STORAGE (LRS)
+   - Stores multiple copies of backup data within the same data centre.
+   - Protects against certain hardware and storage failures.
+
+2. ZONE-REDUNDANT STORAGE (ZRS)
+   - Stores backup copies across availability zones within the region.
+   - Provides additional protection against zone-level failures.
+
+3. GEO-REDUNDANT BACKUP STORAGE
+   - Asynchronously replicates backup data to an Azure paired region.
+   - Supports recovery in another region during regional disasters.
+   - Must be selected when creating the server.
+
+IMPORTANT:
+   Azure-managed backups are not directly downloadable as normal backup files.
+   Use pg_dump/pg_restore when you need portable database backup files.
+
+================================================================================
+06. AZURE POSTGRESQL - PORTAL BACKUP CONFIGURATION
+--------------------------------------------------------------------------------
+PORTAL:
+   Azure Portal -> Azure Database for PostgreSQL Flexible Server
+               -> Create / Compute + Storage
+
+DURING SERVER CREATION:
+
+A. BACKUP RETENTION:
+   - Configure backup retention between 7 and 35 days.
+   - Determines how far back PITR can recover the server.
+   - Higher retention provides a longer recovery window but increases
+     backup storage requirements and cost.
+
+B. BACKUP REDUNDANCY:
+   - Locally Redundant: Backup copies within the same data centre.
+   - Zone Redundant: Backup copies across availability zones.
+   - Geo Redundant: Backup data copied to the paired Azure region.
+
+   IMPORTANT:
+   Geo-redundant backup must be configured during server creation.
+   It cannot simply be enabled later on an existing server.
+
+C. PRACTICAL RECOMMENDATION:
+   Development: 7-day retention may be sufficient.
+   Production: Select retention according to business recovery requirements.
+   Critical workloads: Consider geo-redundant backup for regional DR.
+
+PORTAL MONITORING:
+   PostgreSQL Flexible Server -> Monitoring -> Metrics
+   Check storage, backup-related configuration and server health.
+
+================================================================================
+07. AZURE POSTGRESQL - POINT-IN-TIME RESTORE (PITR)
+--------------------------------------------------------------------------------
+- PITR restores a PostgreSQL server to a specific date and time within
+  its configured backup retention period.
+- Azure restores an earlier snapshot and replays WAL records to recover
+  the database to the selected point in time.
+
+EXAMPLE:
+   Current Time           : 15 November, 12:00 PM
+   Accidental Data Deletion: 15 November, 10:30 AM
+   Required Recovery Time : 15 November, 10:25 AM
+
+   Azure restores the database to 10:25 AM, before the deletion occurred.
+
+PORTAL:
+   PostgreSQL Flexible Server -> Overview -> Restore
+
+IMPORTANT RESTORE OPTIONS:
+
+1. LATEST RESTORE POINT
+   - Restores to the latest available recovery point.
+
+2. CUSTOM RESTORE POINT
+   - Allows selecting a specific date and time within the retention window.
+   - Useful when recovering from accidental deletion or data corruption.
+
+3. FAST RESTORE
+   - Restores directly from an available backup snapshot.
+   - Does not require replaying the transaction logs after that snapshot.
+   - Useful when restoring to an available backup timestamp quickly.
+
+4. GEO-RESTORE
+   - Restores backup data to the Azure paired region.
+   - Requires geo-redundant backups to have been configured.
+
+IMPORTANT:
+   - PITR creates a NEW PostgreSQL server; it does not overwrite the source.
+   - The restored server needs appropriate networking and application
+     connectivity configuration.
+   - Geo-restore is different from normal same-region PITR.
+   - Geo-redundant backup replication is asynchronous; recovery can have
+     up to approximately one hour of data loss depending on the latest
+     backup data available in the paired region.
+
+PRACTICAL SCENARIO:
+   If production data is accidentally deleted, restore a new server to
+   a point before deletion, validate the data and then plan how to recover
+   the required database or reconnect the application.
+
+================================================================================
+08. AZURE POSTGRESQL - REPLICATION AND HIGH AVAILABILITY
+--------------------------------------------------------------------------------
+There are two important Azure features: Read Replicas and High Availability.
+
+A. READ REPLICAS
+   - Creates a separate read-only PostgreSQL server that asynchronously
+     receives data changes from the primary server.
+   - Supports up to five read replicas per primary server.
+   - Uses PostgreSQL physical replication technology.
+   - Useful for distributing reporting, analytics and read-heavy workloads.
+
+   ARCHITECTURE:
+   PRIMARY SERVER (Read + Write)
+          |
+       Async Replication
+          |
+      +---+---+
+      |       |
+   Replica1 Replica2
+   (Read)   (Read)
+
+   IMPORTANT:
+   - Application writes go to the primary.
+   - Reporting/read queries can be directed to replicas.
+   - Replication lag means replicas might not contain the latest changes.
+   - Read replicas are not a substitute for automated backups.
+   - Read replicas do not support HA or backups themselves.
+
+B. HIGH AVAILABILITY (HA)
+   - Azure provisions a primary and standby server for database availability.
+   - Database changes are synchronously replicated to the standby.
+   - Standby is available for failover during supported infrastructure failures.
+   - Supports same-zone and zone-redundant configurations where available.
+
+   ARCHITECTURE:
+      PRIMARY SERVER
+          |
+     Synchronous Replication
+          |
+      STANDBY SERVER
+
+   HA CONFIGURATION:
+   1. Same-Zone HA:
+      Primary and standby are deployed in the same availability zone.
+
+   2. Zone-Redundant HA:
+      Primary and standby are deployed in different availability zones.
+
+   IMPORTANT:
+   - Standby does not normally serve application read traffic.
+   - HA provides availability, not historical data recovery.
+   - Accidental deletion also replicates to standby.
+   - Use PITR to recover from logical mistakes or accidental deletion.
+
+C. READ REPLICA vs HIGH AVAILABILITY
+   Parameter       Read Replica        High Availability
+   ---------------------------------------------------------
+   Replication     Asynchronous         Synchronous
+   Purpose         Read scaling/DR      Availability
+   Read Traffic    Yes                  No (standby)
+   Write Traffic   Primary only         Primary only
+   Failover        Manual promotion     Managed failover
+   Data Lag        Possible             Zero data loss target
+   ---------------------------------------------------------
+
+REMEMBER:
+   Read Replica = Read scaling and additional recovery option.
+   HA           = Reduce downtime during supported failures.
+   Backup/PITR   = Recover historical database state.
+
+================================================================================
+09. POSTGRESQL PERFORMANCE BASICS
+--------------------------------------------------------------------------------
+Database performance depends on CPU, memory, storage IOPS, network,
+connections, query execution and database maintenance.
+
+1. CPU UTILIZATION
+   - High CPU can result from expensive queries, excessive connections,
+     complex joins or inefficient query execution.
+   - Monitor CPU utilization and identify queries consuming high resources.
+
+2. MEMORY
+   - PostgreSQL uses memory for caching and query operations.
+   - shared_buffers: Memory allocated for PostgreSQL shared buffer cache.
+   - work_mem: Memory available for individual query operations such as
+     sorting and hashing; multiple operations/sessions can consume it.
+   - Insufficient memory can increase disk I/O; excessive settings can
+     cause memory pressure.
+
+3. STORAGE / IOPS
+   - Database reads and writes depend on storage performance.
+   - High disk latency or IOPS saturation can slow queries and transactions.
+   - Monitor storage throughput, IOPS and disk latency.
+
+4. INDEXES
+   - Indexes help PostgreSQL locate rows without scanning the entire table.
+   - Useful for frequently filtered, joined and sorted columns.
+   - Too many indexes increase storage usage and slow INSERT/UPDATE/DELETE.
+   - Select indexes according to actual query patterns.
+
+5. VACUUM AND AUTOVACUUM
+   - UPDATE and DELETE operations can leave dead tuples in PostgreSQL tables.
+   - VACUUM reclaims reusable space and helps prevent table bloat.
+   - Autovacuum automatically performs routine vacuuming and analysis.
+   - Avoid disabling autovacuum without a specific and tested reason.
+
+6. ANALYZE
+   - Collects table statistics used by the PostgreSQL query planner.
+   - Updated statistics help PostgreSQL choose efficient query execution plans.
+   - Run ANALYZE after large data changes or bulk restores when appropriate.
+
+7. CONNECTION MANAGEMENT
+   - Too many simultaneous database connections consume memory and CPU.
+   - Monitor active connections and connection usage.
+   - Use connection pooling (PgBouncer) when connection volume is high.
+
+8. QUERY OPTIMIZATION
+   - Identify slow queries using pg_stat_statements or Azure Query Store.
+   - Use EXPLAIN ANALYZE to inspect actual query execution.
+   - Review sequential scans, index usage, joins and execution time.
+
+================================================================================
+10. IMPORTANT POSTGRESQL PERFORMANCE COMMANDS
+--------------------------------------------------------------------------------
+A. CHECK ACTIVE CONNECTIONS:
+   SELECT pid, usename, datname, state, query
+   FROM pg_stat_activity;
+
+   PURPOSE: Identifies active database sessions and their queries.
+
+B. CHECK DATABASE SIZE:
+   SELECT pg_size_pretty(pg_database_size('mydb'));
+
+   PURPOSE: Shows the size of a database.
+
+C. CHECK TABLE SIZE:
+   SELECT pg_size_pretty(pg_total_relation_size('mytable'));
+
+   PURPOSE: Shows total table size including indexes and related storage.
+
+D. CHECK INDEXES:
+   SELECT * FROM pg_indexes WHERE tablename = 'mytable';
+
+   PURPOSE: Lists indexes defined on a table.
+
+E. CHECK QUERY EXECUTION PLAN:
+   EXPLAIN ANALYZE SELECT * FROM employees WHERE employee_id = 101;
+
+   PURPOSE: Executes the query and displays its actual execution plan,
+            including execution time and row statistics.
+
+F. UPDATE TABLE STATISTICS:
+   ANALYZE employees;
+
+   PURPOSE: Updates statistics used by the query planner.
+
+G. VACUUM TABLE:
+   VACUUM ANALYZE employees;
+
+   PURPOSE: Cleans up dead tuples for reuse and updates table statistics.
+
+H. CHECK REPLICATION STATUS (PRIMARY):
+   SELECT * FROM pg_stat_replication;
+
+   PURPOSE: Displays connected physical standby replication information.
+
+IMPORTANT:
+   EXPLAIN ANALYZE actually executes the query. Use caution with queries
+   that modify data, such as UPDATE or DELETE.
+
+================================================================================
+11. AZURE POSTGRESQL - PERFORMANCE MONITORING
+--------------------------------------------------------------------------------
+PORTAL:
+   PostgreSQL Flexible Server -> Monitoring -> Metrics
+
+IMPORTANT METRICS:
+- CPU Percent             : Measures CPU utilization.
+- Memory Percent          : Measures memory utilization.
+- Storage Used            : Shows consumed database storage.
+- IOPS                    : Tracks storage input/output operations.
+- Network Throughput      : Tracks network traffic.
+- Active Connections      : Shows active database connections.
+- Read Replica Lag        : Measures replication delay.
+- Transaction Log Storage : Helps identify WAL storage accumulation.
+
+QUERY PERFORMANCE INSIGHT:
+   Portal -> PostgreSQL Flexible Server -> Intelligent Performance
+          -> Query Performance Insight
+
+- Identifies long-running and resource-intensive queries.
+- Provides query runtime and wait statistics.
+- Helps identify queries consuming high CPU, I/O or other resources.
+
+QUERY STORE:
+- Tracks query execution statistics over time.
+- Helps compare query performance across different time periods.
+- Can identify expensive queries and resource waits.
+- It is an opt-in feature and is not enabled by default.
+
+IMPORTANT:
+   Query Store should not be enabled on the Burstable pricing tier because
+   it can negatively affect performance.
+
+================================================================================
+12. COMMON POSTGRESQL TROUBLESHOOTING SCENARIOS
+--------------------------------------------------------------------------------
+SCENARIO 1: POSTGRESQL SERVICE NOT RUNNING
+Possible causes: VM restart, configuration error, disk full or database
+                 startup failure.
+CHECK: systemctl status postgresql
+       journalctl -u postgresql
+       PostgreSQL server logs.
+
+SCENARIO 2: DATABASE CONNECTION FAILURE
+Possible causes: Incorrect credentials, firewall restrictions, PostgreSQL
+                 service stopped, incorrect port or connection limits.
+CHECK: PostgreSQL service, port 5432, pg_hba.conf, firewall rules,
+       network connectivity and active connections.
+
+SCENARIO 3: DATABASE PERFORMANCE SLOW
+Possible causes: High CPU, insufficient memory, slow storage, missing indexes
+                 or expensive queries.
+CHECK: CPU, memory, IOPS, active connections, EXPLAIN ANALYZE and query stats.
+
+SCENARIO 4: REPLICATION LAG HIGH
+Possible causes: Heavy write workload, network latency, slow standby
+                 processing or inactive replication consumer.
+CHECK: Replication status, WAL generation, replication slots, network
+       connectivity and standby replay progress.
+
+SCENARIO 5: DATABASE DISK SPACE FULL
+Possible causes: Database growth, WAL accumulation, old logs, backup files
+                 or unused replication slots retaining WAL.
+CHECK: df -h, database size, WAL storage and replication slot status.
+
+SCENARIO 6: ACCIDENTAL DATA DELETION
+Possible solution:
+- Self-managed: Recover using an appropriate backup and WAL archives.
+- Azure Flexible Server: Perform PITR to create a new server at a time
+  before the accidental deletion.
+- Validate recovered data before reconnecting the application.
+
+================================================================================
+13. IMPORTANT INTERVIEW QUESTIONS
+--------------------------------------------------------------------------------
+Q1. What is the difference between logical and physical backup?
+A : Logical backup exports database objects/data; physical backup copies
+    the actual PostgreSQL database files.
+
+Q2. Difference between pg_dump and pg_basebackup?
+A : pg_dump creates logical database backups; pg_basebackup creates
+    physical backups of the PostgreSQL cluster.
+
+Q3. Difference between psql and pg_restore?
+A : psql executes SQL script backups; pg_restore restores custom,
+    directory and tar-format PostgreSQL archives.
+
+Q4. What is WAL?
+A : Write-Ahead Log records database changes before they are applied to
+    the main data files. It supports crash recovery and replication.
+
+Q5. What is Point-in-Time Recovery?
+A : Restoring a database to a specific date and time using an appropriate
+    backup and transaction logs.
+
+Q6. What is streaming replication?
+A : Continuously transfers WAL records from a primary PostgreSQL server
+    to a standby server.
+
+Q7. Difference between physical and logical replication?
+A : Physical replication copies database changes at cluster level;
+    logical replication transfers selected database changes.
+
+Q8. What is replication lag?
+A : Delay between changes committed on the primary and changes applied
+    on the standby/replica.
+
+Q9. Difference between replication and backup?
+A : Replication maintains another copy of current database changes;
+    backup provides historical recovery from deletion or corruption.
+
+Q10. Difference between Read Replica and HA?
+A  : Read Replica distributes read workloads using asynchronous replication;
+     HA maintains a standby for availability using synchronous replication.
+
+Q11. What is VACUUM?
+A  : Removes dead tuples from tables so their space can be reused and helps
+     maintain database health.
+
+Q12. What is ANALYZE?
+A  : Collects table statistics used by the PostgreSQL query planner.
+
+Q13. What is EXPLAIN ANALYZE?
+A  : Executes a query and displays its actual execution plan and timing,
+     helping identify performance bottlenecks.
+
+Q14. How do you troubleshoot high database CPU?
+A  : Check CPU metrics, active connections, expensive queries, Query Store
+     or pg_stat_statements, and execution plans.
+
+Q15. How do you troubleshoot high replication lag?
+A  : Check WAL generation, network latency, replication slot status,
+     standby processing and replication metrics.
+
+================================================================================
+14. PRACTICAL OPERATIONS CHECKLIST
+--------------------------------------------------------------------------------
+SELF-MANAGED POSTGRESQL:
+[ ] Verify PostgreSQL service health.
+[ ] Check database and disk utilization.
+[ ] Configure automated backup scheduling.
+[ ] Store backups separately from database storage.
+[ ] Test backup restoration periodically.
+[ ] Monitor WAL archives and replication health.
+[ ] Monitor CPU, memory, IOPS and connections.
+[ ] Verify autovacuum and table statistics.
+[ ] Investigate slow queries and missing indexes.
+[ ] Maintain a tested recovery procedure.
+
+AZURE DATABASE FOR POSTGRESQL:
+[ ] Configure backup retention (7-35 days).
+[ ] Select appropriate backup redundancy.
+[ ] Enable geo-redundant backup when required.
+[ ] Understand and test Point-in-Time Restore.
+[ ] Configure HA for critical production workloads.
+[ ] Configure read replicas when read scaling is required.
+[ ] Monitor CPU, memory, storage and IOPS.
+[ ] Monitor replication lag and connections.
+[ ] Review Query Performance Insight.
+[ ] Configure Azure Monitor alerts.
+
+================================================================================
+END OF POSTGRESQL OPERATIONAL NOTES
+================================================================================
+```

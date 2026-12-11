@@ -1,0 +1,164 @@
+======================================================================
+TOPIC 01: POSTGRESQL FUNDAMENTALS
+======================================================================
+OBJECTIVE:
+Understand PostgreSQL, its architecture, database components, how applications communicate with it, and what a PostgreSQL DBA manages.
+----------------------------------------------------------------------
+1. WHAT IS POSTGRESQL?
+----------------------------------------------------------------------
+PostgreSQL is an open-source Object-Relational Database Management System (ORDBMS) used to store, manage and retrieve application data.
+WHY DO WE NEED IT?
+Applications need a reliable place to store information permanently, maintain relationships between records, process transactions and retrieve data efficiently.
+ICMS EXAMPLE:
+Our insurance application needs to store customers, policies, claims and payments. PostgreSQL stores this information in structured tables and allows the .NET backend to access it using SQL.
+IMPORTANT CAPABILITIES:
+- Relational database | Tables, rows, columns and relationships.
+- Transaction management | Maintains consistency when multiple operations happen together.
+- Data integrity | Primary Keys, Foreign Keys, UNIQUE and CHECK constraints.
+- Performance | Indexes, query optimization and caching.
+- Availability and recovery | WAL, backup, restore and replication.
+- Security | Authentication, roles and permissions.
+----------------------------------------------------------------------
+2. WHAT IS SQL? POSTGRESQL VS SQL
+----------------------------------------------------------------------
+SQL = Structured Query Language.
+SQL is the language used to communicate with relational databases. PostgreSQL is the database software that processes SQL commands.
+IMPORTANT SQL COMMANDS:
+SELECT  -> Retrieve records.
+INSERT  -> Add records.
+UPDATE  -> Modify existing records.
+DELETE  -> Delete records.
+ICMS EXAMPLE:
+SELECT * FROM customers;
+Meaning: Retrieve all records from the customers table.
+DIFFERENCE:
+PostgreSQL = Database Management System.
+SQL        = Language used to communicate with the database.
+----------------------------------------------------------------------
+3. POSTGRESQL CLIENT-SERVER ARCHITECTURE
+----------------------------------------------------------------------
+PostgreSQL follows a CLIENT-SERVER architecture. The client sends requests and the PostgreSQL server processes them.
+ICMS APPLICATION FLOW:
+Angular Frontend
+       |
+       | HTTP Request
+       v
+.NET / ASP.NET Core Backend
+       |
+       | Database Connection (TCP/IP)
+       v
+POSTGRESQL SERVER
+       |
+       +---- Authentication
+       +---- Connection Handling
+       +---- SQL Query Processing
+       +---- Transaction Management
+       +---- Data Retrieval / Modification
+       |
+       v
+DATABASE STORAGE (DISK)
+       |
+       v
+RESULT RETURNED TO .NET BACKEND
+       |
+       v
+ANGULAR FRONTEND
+IMPORTANT COMPONENTS:
+- Client: Application or tool connecting to PostgreSQL. Examples: .NET application, pgAdmin and psql.
+- Server: PostgreSQL service that accepts connections and processes database requests.
+- Backend Process: PostgreSQL starts a separate server process to handle each client connection.
+- Query Processing: PostgreSQL parses, plans and executes SQL queries.
+- Storage: Database tables, indexes and other database files are stored on disk.
+- Network: Clients can connect locally or remotely using TCP/IP.
+----------------------------------------------------------------------
+4. IMPORTANT POSTGRESQL TERMINOLOGY
+----------------------------------------------------------------------
+DATABASE CLUSTER:
+A PostgreSQL cluster is a collection of databases managed by one PostgreSQL server instance and stored in a common data area. It does NOT mean a Kubernetes cluster or a high-availability cluster.
+DATABASE:
+A logical container containing schemas and database objects.
+SCHEMA:
+A namespace inside a database used to organize objects such as tables, views and functions. Example: public.
+TABLE:
+Stores structured information in rows and columns.
+ROW:
+One complete record. Example: One customer's information.
+COLUMN:
+One attribute of a record. Example: customer_id, first_name, email.
+INDEX:
+A data structure that helps PostgreSQL locate records efficiently.
+TRANSACTION:
+A group of database operations treated as one logical unit of work.
+----------------------------------------------------------------------
+5. IMPORTANT INTERNAL CONCEPTS + DEFAULTS
+----------------------------------------------------------------------
+A. WAL (Write-Ahead Logging):
+   PostgreSQL records changes in WAL before the corresponding data pages are written to their final locations. WAL supports crash recovery and replication.
+B. TRANSACTION (ACID):
+   ACID = Atomicity, Consistency, Isolation, Durability.
+   Atomicity     -> Either all operations succeed or none do.
+   Consistency   -> Transactions must preserve database rules.
+   Isolation     -> Concurrent transactions are controlled to maintain correct results.
+   Durability    -> Committed changes survive a crash, subject to configured durability guarantees.
+C. MVCC (Multi-Version Concurrency Control):
+   PostgreSQL maintains different row versions so concurrent transactions can access data without unnecessarily blocking one another.
+D. COMMON DEFAULTS:
+   Default TCP Port          : 5432
+   Default Administrative Role: postgres (commonly created during initialization)
+   Default Maintenance DB    : postgres
+   Default Schema            : public
+   Default Isolation Level   : READ COMMITTED
+   NOTE: These are common defaults, not mandatory settings. They can be configured differently.
+----------------------------------------------------------------------
+6. PRACTICAL + INTERVIEW SCENARIOS
+----------------------------------------------------------------------
+Q1. What is PostgreSQL?
+ANS: PostgreSQL is an open-source relational/object-relational database management system used to store, manage and retrieve application data.
+Q2. What is the difference between SQL and PostgreSQL?
+ANS: SQL is a query language, whereas PostgreSQL is the database management system that executes SQL commands.
+Q3. How does an application communicate with PostgreSQL?
+ANS: The application connects to PostgreSQL using a database driver and connection details such as hostname, port, database name and credentials. It sends SQL queries and receives results.
+Q4. What happens when PostgreSQL receives a connection?
+ANS: PostgreSQL accepts the connection, performs authentication and authorization checks, and creates a backend process to handle the client session.
+Q5. What happens if PostgreSQL crashes?
+ANS: During startup, PostgreSQL performs crash recovery using WAL to restore database consistency and recover committed changes.
+Q6. What is the difference between a database and a schema?
+ANS: A database is a logical container for database objects. A schema is a namespace inside that database used to organize those objects.
+Q7. Can multiple applications connect to one PostgreSQL database?
+ANS: Yes. Multiple clients can connect to the same PostgreSQL server, subject to connection limits, authentication and permissions.
+Q8. Application cannot connect to PostgreSQL. What will you check?
+ANS:
+   1. Verify PostgreSQL service is running.
+   2. Check hostname and port (commonly 5432).
+   3. Check network connectivity and firewall rules.
+   4. Verify PostgreSQL authentication configuration.
+   5. Verify username, password and database permissions.
+   6. Check PostgreSQL logs for the actual connection error.
+======================================================================
+OFFICIAL REFERENCES - POSTGRESQL 18
+======================================================================
+1. What is PostgreSQL:
+   https://www.postgresql.org/docs/18/intro-whatis.html
+2. PostgreSQL Architecture:
+   https://www.postgresql.org/docs/18/tutorial-arch.html
+3. Database Concepts:
+   https://www.postgresql.org/docs/18/tutorial-concepts.html
+4. SQL Introduction:
+   https://www.postgresql.org/docs/18/tutorial-sql-intro.html
+5. WAL Introduction:
+   https://www.postgresql.org/docs/18/wal-intro.html
+6. PostgreSQL Server Process:
+   https://www.postgresql.org/docs/18/app-postgres.html
+======================================================================
+TOPIC 01 - PROGRESS
+======================================================================
+[COMPLETED] What is PostgreSQL?
+[COMPLETED] SQL vs PostgreSQL
+[COMPLETED] Client-Server Architecture
+[COMPLETED] Database Terminology
+[COMPLETED] WAL, ACID, MVCC and Defaults
+[COMPLETED] Basic Interview Questions
+STATUS: TOPIC 01 THEORY COVERED
+NEXT ACTION: Understand the concepts and ask questions.
+DO NOT MOVE TO TOPIC 02 YET.
+======================================================================

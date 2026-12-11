@@ -1,0 +1,422 @@
+============================================================
+                 TERRAFORM META-ARGUMENTS
+============================================================
+
+DEFINITION:
+Meta-arguments are special arguments provided by Terraform that
+control how Terraform manages resources, modules and their
+dependencies rather than configuring the actual infrastructure.
+
+PURPOSE:
+They control resource creation, dependencies, iteration,
+conditional deployment and lifecycle behavior.
+
+COMMON META-ARGUMENTS:
+------------------------------------------------------------
+1. depends_on
+   → Explicitly defines dependency between resources.
+   → Ensures one resource is created before another.
+
+2. count
+   → Creates multiple instances of a resource using a number.
+   → Example: count = 3 (creates 3 instances).
+
+3. for_each
+   → Creates multiple instances using a map or set of strings.
+   → Each instance gets a unique key.
+
+4. provider
+   → Specifies which provider configuration a resource should use.
+   → Useful when working with multiple Azure subscriptions
+     or regions.
+
+5. lifecycle
+   → Controls how Terraform creates, updates, replaces and
+     destroys resources.
+
+6. provisioner
+   → Executes scripts or commands during resource creation
+     or destruction.
+   → Examples: local-exec, remote-exec.
+
+------------------------------------------------------------
+AZURE EXAMPLES:
+------------------------------------------------------------
+
+1. depends_on:
+depends_on = [azurerm_virtual_network.vnet]
+Meaning: Create the dependent resource after the VNet.
+
+2. count:
+count = 3
+Meaning: Create 3 instances of the resource.
+
+3. for_each:
+for_each = toset(["dev", "qa", "prod"])
+Meaning: Create one resource for each environment.
+
+4. provider:
+provider = azurerm.prod
+Meaning: Use the specified Azure provider configuration.
+
+5. lifecycle:
+lifecycle {
+  prevent_destroy = true
+}
+Meaning: Prevent Terraform from destroying the resource.
+
+6. provisioner:
+provisioner "local-exec" {
+  command = "echo Deployment completed"
+}
+Meaning: Execute a local command during resource operation.
+
+------------------------------------------------------------
+INTERVIEW QUICK REVISION
+------------------------------------------------------------
+depends_on  → Controls resource dependency.
+count       → Creates multiple resource instances.
+for_each    → Creates multiple instances using a map/set.
+provider    → Selects provider configuration.
+lifecycle   → Controls resource lifecycle behavior.
+provisioner → Executes scripts/commands during resource operations.
+
+IMPORTANT:
+- Meta-arguments are built-in Terraform language features.
+- They are not specific to Azure or AWS.
+- They are used inside resource or module blocks, depending
+  on the meta-argument.
+- provisioners are generally a last resort; prefer native
+  Terraform and cloud-provider capabilities.
+
+============================================================
+
+
+
+============================================================
+                 TERRAFORM LIFECYCLE BLOCK
+============================================================
+
+DEFINITION:
+Terraform lifecycle is a set of rules that controls how Terraform creates, updates, replaces and destroys infrastructure resources.
+
+WHERE TO APPLY:
+- Inside a Terraform resource block.
+- Applicable to Azure resources such as VM, VNet, Key Vault, Storage Account, NSG, etc.
+
+SYNTAX:
+resource "azurerm_linux_virtual_machine" "app" {
+  name = "app-vm-01"
+  ...
+  lifecycle {
+    create_before_destroy = true
+    prevent_destroy       = true
+    ignore_changes        = [tags]
+  }
+}
+
+------------------------------------------------------------
+1. create_before_destroy
+------------------------------------------------------------
+Purpose: Controls the order of resource replacement.
+- true  → Create the new resource first, then destroy the old one.
+- false → Destroy the old resource first, then create the new one.
+Use case: Minimize downtime during resource replacement.
+
+2. prevent_destroy
+------------------------------------------------------------
+Purpose: Prevents Terraform from destroying a resource.
+- true  → Prevent resource destruction.
+- false → Allow resource destruction.
+Use case: Protect critical resources like Production Key Vault,
+          Storage Account and Database.
+
+3. ignore_changes
+------------------------------------------------------------
+Purpose: Tells Terraform to ignore changes to specified attributes.
+- [tags] → Ignore changes to tags.
+- [size] → Ignore changes to VM size.
+- all    → Ignore all attribute changes after creation.
+Use case: When certain attributes are managed outside Terraform,
+          such as Azure Policy or another automation process.
+
+Azure Example:
+lifecycle {
+  ignore_changes = [tags]
+}
+
+Meaning: If Azure Policy or another process modifies resource
+         tags, Terraform will not try to revert those changes.
+
+NOTE: Terraform still manages these attributes during initial
+      resource creation. ignore_changes affects subsequent updates.
+
+4. replace_triggered_by
+------------------------------------------------------------
+Purpose: Replaces the current resource when a referenced resource
+         or its attribute changes.
+Value: Resource or attribute references (list).
+
+Azure Example:
+lifecycle {
+  replace_triggered_by = [
+    azurerm_linux_virtual_machine.app
+  ]
+}
+
+Meaning: Replace the current resource when the referenced VM
+         changes in a way that requires an update or replacement.
+
+------------------------------------------------------------
+INTERVIEW QUICK REVISION
+------------------------------------------------------------
+create_before_destroy → New resource first, old resource later.
+prevent_destroy       → Prevent accidental resource deletion.
+ignore_changes        → Ignore changes to specified attributes.
+replace_triggered_by  → Trigger replacement based on another
+                        resource or attribute change.
+
+IMPORTANT POINTS:
+1. lifecycle is a Terraform meta-argument.
+2. It is written inside a resource block.
+3. true/false values are applicable to create_before_destroy
+   and prevent_destroy.
+4. ignore_changes accepts attribute names or all.
+5. replace_triggered_by accepts resource/attribute references.
+6. prevent_destroy does not protect a resource if its lifecycle
+   configuration is removed from Terraform configuration.
+7. lifecycle does not replace Terraform's normal plan/apply
+   workflow.
+
+============================================================
+
+
+============================================================
+                  TERRAFORM PROVISIONERS
+============================================================
+
+DEFINITION:
+Provisioners allow Terraform to execute scripts or commands on
+a local machine or remote resource during resource creation
+or destruction.
+
+PURPOSE:
+Used to perform additional configuration or tasks that cannot
+be handled directly through Terraform or cloud-provider features.
+
+WHERE TO APPLY:
+- Inside a Terraform resource block.
+- Commonly used with VM resources.
+
+COMMON TYPES:
+------------------------------------------------------------
+1. local-exec
+   → Executes commands on the machine where Terraform is running.
+   → Does not execute commands inside the created VM.
+
+   Azure Example:
+   resource "azurerm_linux_virtual_machine" "app" {
+     ...
+     provisioner "local-exec" {
+       command = "echo Azure VM created successfully"
+     }
+   }
+
+   Use case: Run a local script, send notifications or trigger
+             an external command after resource creation.
+
+2. remote-exec
+   → Executes commands directly on a remote machine.
+   → Requires remote connectivity, usually SSH or WinRM.
+
+   Azure Example:
+   resource "azurerm_linux_virtual_machine" "app" {
+     ...
+     connection {
+       type        = "ssh"
+       user        = "azureuser"
+       private_key = file("~/.ssh/id_rsa")
+       host        = self.public_ip_address
+     }
+
+     provisioner "remote-exec" {
+       inline = [
+         "sudo apt-get update",
+         "sudo apt-get install -y nginx"
+       ]
+     }
+   }
+
+   Use case: Install software or execute scripts inside an
+             Azure Linux VM.
+
+3. file
+   → Copies files or directories from the local machine to a
+     remote machine, or vice versa.
+
+   Azure Example:
+   provisioner "file" {
+     source      = "app.conf"
+     destination = "/tmp/app.conf"
+   }
+
+   Use case: Copy configuration files or application scripts
+             to an Azure VM.
+
+------------------------------------------------------------
+PROVISIONER EXECUTION TIMING
+------------------------------------------------------------
+creation:
+- By default, provisioners execute during resource creation.
+- Runs after the resource is created.
+
+destruction:
+- when = destroy
+- Executes the provisioner before resource destruction.
+
+Example:
+provisioner "local-exec" {
+  when    = destroy
+  command = "echo VM is being destroyed"
+}
+
+------------------------------------------------------------
+FAILURE BEHAVIOUR
+------------------------------------------------------------
+on_failure = fail
+→ Default behaviour. Terraform stops and marks the resource
+  creation as failed if the provisioner fails.
+
+on_failure = continue
+→ Terraform continues even if the provisioner fails.
+
+------------------------------------------------------------
+INTERVIEW QUICK REVISION
+------------------------------------------------------------
+local-exec  → Execute command on the Terraform execution machine.
+remote-exec → Execute command inside a remote VM.
+file        → Copy files between local and remote machines.
+
+IMPORTANT POINTS:
+1. Provisioners are a last resort in Terraform.
+2. Prefer cloud-init, VM extensions, configuration management
+   tools or native Azure services wherever possible.
+3. remote-exec and file provisioners require a connection
+   configuration.
+4. Provisioners are not automatically re-executed on every
+   terraform apply.
+5. Provisioner failure can leave the resource created but
+   marked as tainted in applicable creation scenarios.
+
+============================================================
+
+
+
+============================================================
+                    TERRAFORM COUNT
+============================================================
+
+DEFINITION:
+count is a Terraform meta-argument used to create multiple
+instances of the same resource or module using a numeric value.
+
+PURPOSE:
+Used when we need to create multiple identical resources
+without writing separate resource blocks.
+
+WHERE TO APPLY:
+- Inside a Terraform resource block.
+- Inside a Terraform module block.
+
+SYNTAX:
+resource "azurerm_resource_group" "rg" {
+  count    = 3
+  name     = "rg-app-${count.index}"
+  location = "Central India"
+}
+
+OUTPUT:
+rg-app-0
+rg-app-1
+rg-app-2
+
+------------------------------------------------------------
+COUNT.INDEX
+------------------------------------------------------------
+count.index → Provides the index number of each resource instance.
+              Starts from 0.
+
+Example:
+count = 3
+
+count.index = 0 → First resource
+count.index = 1 → Second resource
+count.index = 2 → Third resource
+
+------------------------------------------------------------
+COUNT USING A VARIABLE
+------------------------------------------------------------
+variable "rg_count" {
+  default = 3
+}
+
+resource "azurerm_resource_group" "rg" {
+  count    = var.rg_count
+  name     = "rg-app-${count.index}"
+  location = "Central India"
+}
+
+Meaning: Number of Resource Groups is controlled through
+         the variable.
+
+------------------------------------------------------------
+COUNT USING A CONDITIONAL EXPRESSION
+------------------------------------------------------------
+resource "azurerm_resource_group" "prod" {
+  count    = var.environment == "prod" ? 1 : 0
+  name     = "rg-prod"
+  location = "Central India"
+}
+
+Meaning:
+- If environment = prod → Create 1 Resource Group.
+- Otherwise              → Create 0 Resource Groups.
+
+------------------------------------------------------------
+COUNT VS FOR_EACH
+------------------------------------------------------------
+count:
+→ Uses a numeric value to create multiple instances.
+→ Identifies instances using numeric indexes.
+→ Example: resource.rg[0], resource.rg[1].
+
+for_each:
+→ Uses a map or set of strings to create multiple instances.
+→ Identifies instances using keys.
+→ Example: resource.rg["dev"], resource.rg["prod"].
+
+------------------------------------------------------------
+IMPORTANT INTERVIEW POINTS
+------------------------------------------------------------
+1. count is a Terraform meta-argument.
+2. count accepts a whole number (0 or positive integer).
+3. count.index starts from 0.
+4. count = 0 means no resource instances are created.
+5. count = 3 means three resource instances are created.
+6. Removing an element from a list used with count can shift
+   indexes and cause unnecessary resource replacement.
+7. Use for_each when resources need stable, meaningful keys.
+8. count can also be used inside module blocks.
+
+INTERVIEW ONE-LINER:
+"Count is used to create multiple instances of the same
+Terraform resource using a numeric value, and count.index
+helps identify each instance."
+
+============================================================
+
+
+
+
+
+

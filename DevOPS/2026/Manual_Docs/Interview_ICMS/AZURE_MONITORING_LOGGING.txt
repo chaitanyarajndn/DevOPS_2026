@@ -539,3 +539,72 @@ ONE-LINE REVISION:
 Management Subscription → Central Monitoring → Log Analytics → Diagnostic Settings → KQL →
 Azure Monitor → Alerts → Action Groups
 ================================================================================================================
+
+             AZURE ENVIRONMENT
+    +--------------------------------+
+    |                                |
+    |  Azure Virtual Machines        |
+    |  Azure Kubernetes (AKS)         |
+    |  Azure SQL Database            |
+    |  Application Gateway            |
+    |  Storage Account                |
+    |  Azure Firewall                 |
+    |                                |
+    +---------------+----------------+
+                    |
+                    |
+             DATA COLLECTION
+                    |
+          +---------+----------+
+          |                    |
+          v                    v
+   METRICS DATA          LOGS DATA
+   (Numerical data)      (Detailed records)
+          |                    |
+          |                    |
+   CPU Utilization       Activity Logs
+   Memory Usage          Application Logs
+   Network Traffic       Security Logs
+   Disk Usage            Diagnostic Logs
+          |                    |
+          |                    |
+          v                    v
+   +-------------------------------+
+   |        AZURE MONITOR          |
+   |                               |
+   |  Collects and analyses data   |
+   +---------------+---------------+
+                   |
+          +--------+--------+
+          |                 |
+          v                 v
+   METRICS EXPLORER    LOG ANALYTICS
+   View graphs         KQL Queries
+   CPU / Memory        Search logs
+   Network             Troubleshooting
+          |                 |
+          +--------+--------+
+                   |
+                   v
+           AZURE MONITOR ALERTS
+                   |
+          +--------+---------+
+          |                  |
+          v                  v
+     Alert Rules        Action Groups
+     CPU > 80%          Email / SMS
+     Disk > 90%         Webhook
+     VM Unavailable     Logic App
+          |                  |
+          +--------+---------+
+                   |
+                   v
+            NOTIFICATION
+                   |
+                   v
+          DEVOPS / INFRA TEAM
+                   |
+                   v
+          INVESTIGATE & RESOLVE
+		  
+		  

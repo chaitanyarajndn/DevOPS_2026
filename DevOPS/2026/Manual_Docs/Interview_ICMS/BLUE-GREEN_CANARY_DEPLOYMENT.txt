@@ -1,0 +1,596 @@
+
+
+BLUE-GREEN_CANARY_DEPLOYMENT
+======================================================================
+BLUE-GREEN & CANARY DEPLOYMENT – DEVOPS INTERVIEW NOTES
+======================================================================
+SECTION 1: BLUE-GREEN DEPLOYMENT
+======================================================================
+1.1 WHAT IS BLUE-GREEN DEPLOYMENT?
+- Blue-Green Deployment is a deployment strategy where two identical production environments are maintained: Blue (currently serving production traffic) and Green (new application version).
+- The new application version is deployed to Green while Blue continues serving users. After deployment, Green is validated using health checks and smoke tests. Once approved, production traffic is switched from Blue to Green.
+- If Green encounters issues, traffic can be switched back to Blue.
+Example: Blue = Application v1.0 (Production), Green = Application v2.0 (New Release).
+1.2 WHY DO WE USE IT?
+- Minimize deployment downtime, reduce production deployment risk, validate the new version before exposing users, provide faster rollback and maintain application availability during releases.
+1.3 BLUE VS GREEN ENVIRONMENT
+Blue Environment: Existing production application, stable version, currently receiving 100% traffic.
+Green Environment: New application version, deployed separately, tested before production traffic is switched.
+After successful deployment: Green becomes active production; Blue becomes the standby/previous version.
+1.4 HOW DOES TRAFFIC SWITCHING WORK?
+Deployment flow:
+1. Blue environment is serving 100% production traffic.
+2. CI/CD pipeline builds and publishes the new application artifact/container image.
+3. Pipeline deploys the new version to Green.
+4. Perform health checks, smoke tests and application validation on Green.
+5. Configure traffic routing to send users to Green.
+6. Monitor application performance, availability and error rates.
+7. If successful, Green becomes the active environment.
+8. Keep Blue available for rollback until the release is considered stable.
+Traffic flow:
+BEFORE: Users → Load Balancer/Application Gateway → Blue (v1)
+AFTER:  Users → Load Balancer/Application Gateway → Green (v2)
+ROLLBACK: Users → Load Balancer/Application Gateway → Blue (v1)
+
+====================================================================
+AKS BLUE-GREEN DEPLOYMENT USING KUBERNETES SERVICE SELECTOR
+====================================================================
+1. CONCEPT
+- Kubernetes Service provides a stable endpoint to access application Pods.
+- Service uses LABELS and SELECTORS to identify target Pods.
+- Blue Deployment = Application v1; Green Deployment = Application v2.
+- Initially, Service selector targets Blue Pods. After validation, update selector to Green.
+- Service name, ClusterIP and application endpoint remain unchanged.
+2. BLUE DEPLOYMENT (blue-deployment.yaml)
+--------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: icms-blue
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: icms
+      version: blue
+  template:
+    metadata:
+      labels:
+        app: icms
+        version: blue
+    spec:
+      containers:
+      - name: icms
+        image: myacr.azurecr.io/icms:v1
+        ports:
+        - containerPort: 8080
+3. GREEN DEPLOYMENT (green-deployment.yaml)
+--------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: icms-green
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: icms
+      version: green
+  template:
+    metadata:
+      labels:
+        app: icms
+        version: green
+    spec:
+      containers:
+      - name: icms
+        image: myacr.azurecr.io/icms:v2
+        ports:
+        - containerPort: 8080
+4. KUBERNETES SERVICE (icms-service.yaml)
+--------------------------------------------------------------------
+apiVersion: v1
+kind: Service
+metadata:
+  name: icms-service
+spec:
+  type: ClusterIP
+  selector:
+    app: icms
+    version: blue
+  ports:
+  - port: 80
+    targetPort: 8080
+- port: 80 = Service port; targetPort: 8080 = Container application port.
+- Initially, Service selects only Pods having labels app=icms AND version=blue.
+5. TRAFFIC SWITCHING: BLUE → GREEN
+--------------------------------------------------------------------
+# Deploy both versions and create Service
+kubectl apply -f blue-deployment.yaml
+kubectl apply -f green-deployment.yaml
+kubectl apply -f icms-service.yaml
+
+# Verify Pods, labels and Service endpoints
+kubectl get pods --show-labels
+kubectl get svc icms-service
+kubectl get endpointslices -l kubernetes.io/service-name=icms-service
+
+# Switch Service selector to Green
+kubectl patch service icms-service -p '{"spec":{"selector":{"version":"green"}}}'
+
+- Kubernetes EndpointSlice controller updates matching endpoints.
+- New traffic is forwarded to Green Pods.
+- Service ClusterIP and DNS name remain unchanged.
+6. ROLLBACK: GREEN → BLUE
+--------------------------------------------------------------------
+kubectl patch service icms-service -p '{"spec":{"selector":{"version":"blue"}}}'
+- Service again selects Blue Pods; Green remains available for investigation.
+7. IMPORTANT: HOW SERVICE SELECTOR WORKS
+--------------------------------------------------------------------
+Deployment → Creates/Manages Pods → Assigns Labels
+Service → Uses Selector → Identifies Matching Pods → Forwards Traffic
+Example:
+Blue Pods:  app=icms, version=blue
+Green Pods: app=icms, version=green
+Service:    app=icms, version=blue
+NOTE: Service selector uses label matching (AND condition for multiple labels).
+8. CAN WE SHIFT TRAFFIC 5%, 10%, 30%, 50%, 100% USING SERVICE SELECTOR?
+--------------------------------------------------------------------
+- NO. Normal Kubernetes Service selector does not support percentage-based traffic splitting.
+- It selects matching Pods; it does not assign request-level traffic weights.
+- For weighted traffic splitting, use NGINX Ingress (supported canary configuration), Istio, Gateway API implementation or Argo Rollouts.
+9. INTERVIEW POINTS
+--------------------------------------------------------------------
+Blue-Green: Two separate Deployments + Service selector switch.
+Canary: Stable + Canary Deployments + additional traffic-splitting mechanism.
+Deployment: Manages application Pods.
+Labels: Identify Kubernetes objects.
+Selector: Matches Pods based on labels.
+Service: Provides a stable network endpoint.
+EndpointSlice: Maintains the network endpoints corresponding to a Service.
+Rollback: Change Service selector back to Blue.
+IMPORTANT: Selector switching changes backend selection; existing connections may not switch immediately.
+====================================================================
+OFFICIAL DOCUMENTATION
+====================================================================
+Kubernetes Services:
+https://kubernetes.io/docs/concepts/services-networking/service/
+
+Kubernetes Deployments:
+https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+
+Microsoft AKS Zero-Downtime Migration:
+https://learn.microsoft.com/en-us/azure/aks/zero-downtime-migration
+====================================================================
+END OF NOTES
+====================================================================
+
+================================================================
+AZURE APPLICATION GATEWAY – WEIGHTED TRAFFIC DISTRIBUTION
+================================================================
+1. WHAT IS IT?
+- Azure Application Gateway Advanced Load Balancing supports weighted traffic distribution across multiple backend pools.
+- Useful for Blue-Green and progressive deployment scenarios.
+- Allows gradually shifting production traffic from the old application version (Blue) to the new version (Green).
+2. ARCHITECTURE
+- Backend Pool Blue → Application v1
+- Backend Pool Green → Application v2
+- Application Gateway distributes incoming requests based on configured backend pool weights.
+3. TRAFFIC DISTRIBUTION EXAMPLE
+Stage 1: Blue = 95, Green = 5
+Stage 2: Blue = 90, Green = 10
+Stage 3: Blue = 70, Green = 30
+Stage 4: Blue = 50, Green = 50
+Stage 5: Blue = 20, Green = 80
+Final:   Blue = 0,  Green = 100
+NOTE: Weights represent relative distribution, not guaranteed exact request percentages.
+4. IMPLEMENTATION FLOW
+- Create two backend pools (Blue and Green).
+- Configure backend settings and health probes.
+- Deploy the new application version to Green.
+- Validate Green using health checks and smoke tests.
+- Configure weighted traffic distribution.
+- Gradually increase Green's weight.
+- Monitor application performance using Azure Monitor and Application Insights.
+- If issues occur, set Blue weight to 100 and Green weight to 0.
+5. IMPORTANT POINTS
+- Advanced Load Balancing is a separate capability from traditional Application Gateway backend routing.
+- Supports weighted round robin and other load-balancing algorithms.
+- Advanced Load Balancing was introduced in Public Preview in November 2026.
+- Requires API version 2026-03-01 or later.
+- During preview, weighted distribution does not automatically check backend pool health; configure monitoring and rollback accordingly.
+6. OFFICIAL MICROSOFT REFERENCES
+https://learn.microsoft.com/en-us/azure/application-gateway/advanced-load-balancing
+https://techcommunity.microsoft.com/blog/azurenetworkingblog/redefining-application-load-balancing-in-azure-application-gateway/4572687
+================================================================
+
+
+================================================================
+AZURE TRAFFIC SHIFTING – FRONT DOOR & APPLICATION GATEWAY
+================================================================
+1. AZURE FRONT DOOR – WEIGHTED TRAFFIC ROUTING
+- Azure Front Door supports weighted traffic distribution across multiple origins within an Origin Group.
+- Used for Blue-Green Deployment and progressive traffic shifting.
+- Blue Origin → Existing application v1.
+- Green Origin → New application v2.
+CONFIGURATION:
+1. Create Azure Front Door Profile (Standard/Premium).
+2. Create an Origin Group.
+3. Add Blue and Green origins.
+4. Assign equal priority to both origins (e.g. Priority = 1).
+5. Configure origin weights.
+6. Enable Green origin when ready.
+7. Gradually increase Green weight and decrease Blue weight.
+TRAFFIC DISTRIBUTION EXAMPLE:
+Initial:  Blue = 100, Green = 0
+Stage 1:  Blue = 95,  Green = 5
+Stage 2:  Blue = 90,  Green = 10
+Stage 3:  Blue = 70,  Green = 30
+Stage 4:  Blue = 50,  Green = 50
+Stage 5:  Blue = 20,  Green = 80
+Final:    Blue = 0,   Green = 100
+IMPORTANT:
+- Origin weights range from 1 to 1000.
+- Traffic distribution depends on configured weight ratios and latency sensitivity.
+- For gradual upgrades, configure suitable latency sensitivity so both origins can receive traffic.
+- Low request volumes may not produce exact configured percentages.
+- Front Door provides backend health monitoring and automated failover.
+- Session Affinity can keep a user's session connected to the same origin.
+2. AZURE APPLICATION GATEWAY – ADVANCED LOAD BALANCING
+- Application Gateway Advanced Load Balancing supports weighted traffic distribution across backend pools.
+- Can be used for Blue-Green and progressive traffic shifting.
+- Backend Pool Blue → Application v1.
+- Backend Pool Green → Application v2.
+CONFIGURATION:
+1. Create Blue and Green backend pools.
+2. Configure backend settings and health probes.
+3. Deploy the new application version into Green.
+4. Validate Green using health checks and smoke tests.
+5. Configure weighted traffic distribution across backend pools.
+6. Gradually increase Green's weight and decrease Blue's weight.
+7. Monitor application performance and errors.
+8. If issues occur, set Blue weight to 100 and Green weight to 0.
+TRAFFIC DISTRIBUTION:
+Initial:  Blue = 100, Green = 0
+Stage 1:  Blue = 95,  Green = 5
+Stage 2:  Blue = 90,  Green = 10
+Stage 3:  Blue = 70,  Green = 30
+Stage 4:  Blue = 50,  Green = 50
+Final:    Blue = 0,   Green = 100
+IMPORTANT:
+- Advanced Load Balancing is a separate capability from traditional backend routing.
+- Verify current feature availability and API version before implementation.
+- Do not confuse traditional Application Gateway backend pools with weighted traffic distribution.
+================================================================
+3. FRONT DOOR VS APPLICATION GATEWAY
+================================================================
+Azure Front Door:
+- Global Layer 7 application delivery and traffic management.
+- Suitable for globally distributed applications.
+- Weighted routing across origins.
+- Global edge routing, acceleration, WAF and failover capabilities.
+Azure Application Gateway:
+- Regional Layer 7 application delivery and load balancing.
+- Suitable for regional application traffic management.
+- Advanced Load Balancing supports weighted backend-pool distribution.
+- Supports WAF and path-based routing.
+================================================================
+4. OFFICIAL MICROSOFT DOCUMENTATION
+================================================================
+AZURE FRONT DOOR:
+https://learn.microsoft.com/en-us/azure/frontdoor/blue-green-deployment
+https://learn.microsoft.com/en-us/azure/frontdoor/routing-methods
+https://learn.microsoft.com/en-us/azure/frontdoor/how-to-configure-origin
+
+AZURE APPLICATION GATEWAY:
+https://learn.microsoft.com/en-us/azure/application-gateway/advanced-load-balancing
+https://techcommunity.microsoft.com/blog/azurenetworkingblog/redefining-application-load-balancing-in-azure-application-gateway/4572687
+================================================================
+END OF NOTES
+================================================================
+
+
+NOTE: Traffic switching can be implemented through load balancer/backend routing, reverse proxy, DNS or global traffic management. The exact mechanism depends on architecture.
+1.5 ROLE OF LOAD BALANCER / APPLICATION GATEWAY
+- Load Balancer: Distributes incoming traffic across healthy backend instances at Layer 4 (TCP/UDP).
+- Azure Application Gateway: Layer 7 HTTP/HTTPS routing using listeners, rules and backend pools. Can route traffic to different application environments using appropriate routing configuration.
+- Azure Front Door: Global Layer 7 traffic management; supports weighted backend routing and is suitable for progressive traffic transitions between Blue and Green.
+Important: A traffic routing component controls which environment receives user requests. Deployment pipeline deploys the application; routing configuration controls traffic.
+1.6 DEPLOYING NEW VERSION IN GREEN
+- Build application → Run tests → Build Docker image (if containerized) → Push image to ACR → Deploy new version to Green → Validate → Switch traffic.
+- Use versioned/immutable artifacts rather than rebuilding different artifacts for different environments.
+- Infrastructure can be provisioned using Terraform; application deployment can be handled through Azure DevOps/GitLab/GitHub Actions.
+1.7 HEALTH CHECKS & SMOKE TESTING
+Health Check: Verifies whether the application or backend instance is operational.
+Smoke Testing: Performs basic functional checks to verify that critical application functionality works after deployment.
+Examples: HTTP health endpoint returns 200 OK, frontend loads, backend API responds, database connectivity works, authentication works.
+Azure monitoring: Azure Monitor, Log Analytics Workspace, Application Insights.
+Important: A successful deployment command does not guarantee that the application is healthy.
+1.8 HOW TO PERFORM ROLLBACK?
+- Identify issue through monitoring, alerts, logs or failed smoke tests.
+- Stop further traffic switching.
+- Change traffic routing back to Blue.
+- Verify Blue is healthy and serving requests.
+- Investigate Green separately and fix the issue before another deployment.
+Important: Rollback of application traffic does not automatically roll back database schema or data changes.
+1.9 DATABASE CHANGES DURING BLUE-GREEN DEPLOYMENT
+Problem: Both application versions may access the same database during the transition. An incompatible database schema change can break the old application.
+Solution: Use backward-compatible database changes (Expand-and-Contract approach).
+EXPAND: Add new columns/tables without removing existing structures.
+MIGRATE: Update application to support the new schema and migrate data if required.
+CONTRACT: Remove old columns/tables only after the old application version is no longer required.
+Example: v1 uses customer_name; v2 introduces first_name and last_name. Keep customer_name available until v1 is retired.
+NOTE: Database rollback requires a separate data recovery/migration strategy. Simply switching traffic back is not sufficient.
+1.10 ZERO-DOWNTIME DEPLOYMENT
+- Zero-downtime deployment aims to release a new version without interrupting user access.
+- Blue-Green supports this by keeping the existing environment available while the new environment is deployed and tested.
+- Actual zero downtime is not guaranteed automatically. Session handling, database compatibility, connection draining, DNS caching and application startup must also be considered.
+1.11 ADVANTAGES & DISADVANTAGES
+Advantages: Fast rollback, isolated deployment environments, pre-production validation, reduced deployment risk, minimal downtime.
+Disadvantages: Additional infrastructure cost, duplicate environment maintenance, database synchronization/compatibility challenges, traffic routing complexity.
+1.12 REAL-TIME AZURE IMPLEMENTATION SCENARIO
+Application: Insurance Claims Management System (ICMS)
+Components: Angular Frontend + .NET Backend + Azure SQL Database.
+Blue: Frontend v1 + Backend v1.
+Green: Frontend v2 + Backend v2.
+Azure Components:
+- Azure Container Registry (ACR): Stores versioned Docker images.
+- Azure Kubernetes Service (AKS) / Virtual Machines: Hosts application instances.
+- Azure Application Gateway / Azure Front Door: Handles application traffic routing, depending on architecture.
+- Azure Monitor + Application Insights: Monitors application health and performance.
+- Azure Key Vault: Stores application secrets.
+- Terraform: Provisions infrastructure.
+Implementation:
+1. CI pipeline builds frontend/backend and publishes artifacts/images.
+2. CD pipeline deploys the new version to Green.
+3. Verify application health, API responses and database connectivity.
+4. Switch production traffic from Blue to Green.
+5. Monitor errors, response time and availability.
+6. If issues occur, switch traffic back to Blue.
+1.13 BLUE-GREEN USING AZURE DEVOPS CI/CD
+Pipeline flow:
+CODE COMMIT → BUILD → TEST → BUILD IMAGE → PUSH TO ACR
+→ DEPLOY GREEN → HEALTH CHECK → SMOKE TEST
+→ APPROVAL → SWITCH TRAFFIC → POST-DEPLOYMENT MONITORING
+If deployment fails: STOP RELEASE → RESTORE TRAFFIC TO BLUE → INVESTIGATE.
+NOTE: Azure Pipelines deployment jobs provide runOnce, rolling and canary strategies. Blue-Green is generally implemented through separate environments and traffic-routing steps; it is not a built-in deployment strategy keyword.
+1.14 BLUE-GREEN IN AKS (BASIC)
+- Deploy two application versions using separate Kubernetes Deployments, namespaces or clusters.
+- Blue Deployment: Runs old application version.
+- Green Deployment: Runs new application version.
+- Kubernetes Services / Ingress / Gateway routing direct traffic to the selected version.
+- Validate Green before switching production traffic.
+- Rollback by routing traffic to Blue.
+IMPORTANT: Kubernetes Deployment rolling updates are not automatically Blue-Green deployments. Separate versions and traffic-routing control are required.
+
+======================================================================
+SECTION 2: CANARY DEPLOYMENT
+======================================================================
+2.1 WHAT IS CANARY DEPLOYMENT?
+- Canary Deployment is a release strategy in which a new application version is initially exposed to a small percentage of production traffic or a selected group of users.
+- The new version is monitored for errors, performance and stability. If everything works correctly, traffic is gradually increased until the new version receives 100% traffic.
+Example: Stable v1 = 100% initially; Canary v2 = 5% → 10% → 25% → 50% → 100%.
+2.2 WHY DO WE USE IT?
+- Reduce the impact of deployment failures, validate new versions with real production traffic, identify bugs before full release, monitor application behaviour under real workloads and gradually increase user exposure.
+2.3 CANARY VS STABLE VERSION
+Stable Version: Existing tested application version, serving the majority of production traffic.
+Canary Version: Newly deployed application version, initially serving a small percentage of production traffic.
+Example: Stable v1 receives 95% traffic; Canary v2 receives 5% traffic.
+2.4 HOW DOES TRAFFIC SPLITTING WORK?
+1. Existing application v1 serves 100% traffic.
+2. Deploy new application v2 alongside v1.
+3. Configure traffic routing to send 5% requests to v2.
+4. Monitor application errors, latency, availability and resource utilization.
+5. If healthy, increase traffic to 10%, 25%, 50% and eventually 100%.
+6. If unhealthy, stop promotion and route traffic back to v1.
+NOTE: Percentages are illustrative. Actual increments depend on application risk, traffic volume and monitoring confidence.
+2.5 ROLE OF LOAD BALANCER / INGRESS CONTROLLER
+- Traffic routing component distributes requests between Stable and Canary versions.
+- Azure Front Door: Supports weighted backend routing for global traffic distribution.
+- Ingress Controller / Gateway: Can implement version-based or weighted traffic routing, depending on the controller and configuration.
+- Service Mesh (e.g., Istio): Provides advanced traffic splitting, routing rules, retries and observability.
+IMPORTANT: A normal Kubernetes Service does not provide precise percentage-based traffic splitting between two Deployments by itself. Additional traffic-routing configuration or tooling is required.
+2.6 HOW TO MONITOR CANARY DEPLOYMENT?
+Monitor both Stable and Canary versions and compare their behaviour.
+Important metrics:
+- HTTP 4xx / 5xx error rates.
+- Application response time / latency (p95 and p99).
+- Request success rate.
+- CPU and memory utilization.
+- Application availability.
+- Database connection failures and query latency.
+- Business transaction failures (e.g., insurance claim submission failures).
+Azure monitoring tools:
+Azure Monitor → Collects infrastructure and platform metrics.
+Application Insights → Application performance monitoring, request tracing, dependencies and exceptions.
+Log Analytics → Queries collected logs using Kusto Query Language (KQL).
+2.7 HEALTH CHECKS & APPLICATION METRICS
+- Health probes: Check whether application instances are alive and ready to receive requests.
+- Readiness checks: Confirm that an instance can serve requests.
+- Liveness checks: Identify whether an application instance needs restarting.
+- Application metrics: Validate real user request success, response time and exceptions.
+IMPORTANT: A successful readiness probe does not prove that the complete business functionality is working correctly.
+2.8 HOW TO DECIDE WHETHER TO INCREASE OR DECREASE TRAFFIC?
+Increase traffic when:
+- Canary error rate is within the accepted threshold.
+- Response time is acceptable.
+- No critical application exceptions are observed.
+- Infrastructure and database metrics remain healthy.
+- Business transactions are successful.
+Stop/rollback when:
+- HTTP 5xx errors increase significantly.
+- Response time becomes unusually high.
+- Database connectivity issues occur.
+- Application crashes or critical exceptions increase.
+- Business transactions fail.
+NOTE: Define measurable success/failure thresholds and an observation (bake) period before starting deployment. Compare Canary metrics against the Stable baseline.
+2.9 HOW TO PERFORM ROLLBACK?
+- Stop increasing Canary traffic.
+- Reduce Canary traffic to 0% or disable the Canary route.
+- Route production requests to Stable v1.
+- Verify application availability and successful transactions.
+- Investigate Canary logs and metrics.
+- Fix the issue and deploy a corrected version after validation.
+IMPORTANT: Rollback traffic routing and application deployment are separate actions. Database changes must also remain compatible with the stable version.
+2.10 AUTOMATIC VS MANUAL CANARY PROMOTION
+Manual Promotion: DevOps engineer reviews monitoring results and approves the next traffic increment.
+Automatic Promotion: Pipeline or progressive delivery tool evaluates predefined metrics and automatically increases traffic if thresholds are satisfied.
+Automatic Rollback: If predefined failure thresholds are breached, the system stops promotion and routes traffic back to Stable.
+2.11 ADVANTAGES & DISADVANTAGES
+Advantages: Limited user exposure, early issue detection, gradual production rollout, real-world validation and reduced release risk.
+Disadvantages: More complex traffic management, monitoring requirements, additional infrastructure, version compatibility and troubleshooting complexity.
+2.12 REAL-TIME AZURE IMPLEMENTATION SCENARIO
+Application: Insurance Claims Management System.
+Stable: Backend v1 running in AKS.
+Canary: Backend v2 running alongside v1.
+Implementation:
+1. Build v2 Docker image and push it to ACR.
+2. Deploy v2 as a separate Kubernetes Deployment.
+3. Configure Ingress/Gateway/Service Mesh traffic splitting.
+4. Route 5% traffic to v2 and 95% to v1.
+5. Monitor both versions using Azure Monitor and Application Insights.
+6. If metrics remain healthy, increase Canary traffic progressively.
+7. At 100%, v2 becomes the stable production version.
+8. If issues occur, set Canary traffic to 0% and continue serving requests through v1.
+2.13 CANARY USING AZURE DEVOPS CI/CD
+Pipeline flow:
+CODE COMMIT → BUILD → TEST → PUSH IMAGE TO ACR
+→ DEPLOY CANARY → ROUTE INITIAL TRAFFIC
+→ MONITOR METRICS → APPROVAL / AUTOMATED EVALUATION
+→ INCREASE TRAFFIC → 100% PROMOTION
+Failure flow:
+METRIC THRESHOLD BREACHED → STOP PROMOTION
+→ ROUTE TRAFFIC TO STABLE → INVESTIGATE.
+Azure Pipelines YAML deployment jobs support a canary strategy with increments and lifecycle hooks such as preDeploy, deploy, routeTraffic, postRouteTraffic and on.success/on.failure.
+IMPORTANT: Pipeline orchestration does not automatically configure weighted traffic routing. The routing mechanism must be configured separately.
+2.14 CANARY IN AKS (BASIC)
+- Stable Deployment: Runs the existing application version.
+- Canary Deployment: Runs the new application version.
+- Ingress/Gateway/Service Mesh: Controls traffic distribution between versions.
+- Azure Monitor / Application Insights: Monitors performance and errors.
+- Gradually increase Canary traffic after successful validation.
+- Rollback by removing Canary traffic or scaling down the Canary Deployment.
+NOTE: Kubernetes supports multiple Deployments running simultaneously, but percentage-based routing requires an appropriate traffic management solution.
+
+======================================================================
+SECTION 3: COMMON INTERVIEW TOPICS
+======================================================================
+3.1 BLUE-GREEN VS CANARY
+Blue-Green: Two complete environments are maintained; new version is deployed separately and traffic is switched after validation. A full cutover is common, although progressive traffic shifting is also possible.
+Canary: New version receives a small percentage of production traffic first; exposure increases gradually based on monitoring results.
+Key difference: Blue-Green focuses on parallel environments and traffic cutover; Canary focuses on controlled, gradual exposure.
+3.2 ROLLING VS BLUE-GREEN VS CANARY
+Rolling: Gradually replaces old application instances with new instances.
+Blue-Green: Runs two separate environments and switches production traffic.
+Canary: Runs old and new versions together and gradually exposes the new version to production traffic.
+3.3 ZERO-DOWNTIME DEPLOYMENT
+- Objective: Deploy new application versions without interrupting user access.
+- Requirements: Healthy instances, readiness checks, backward-compatible database changes, connection draining, proper routing and rollback planning.
+- Blue-Green and Canary can help achieve minimal/no downtime, but zero downtime is not guaranteed automatically.
+3.4 TRAFFIC ROUTING VS TRAFFIC SWITCHING
+Traffic Switching: Redirecting production traffic from one environment/version to another.
+Traffic Splitting: Dividing production requests between multiple application versions.
+Traffic Routing: Deciding where requests should be forwarded based on routing rules, weights, paths, headers or other conditions.
+3.5 LOAD BALANCER VS APPLICATION GATEWAY
+Azure Load Balancer: Layer 4 (TCP/UDP) traffic distribution using backend pools and health probes.
+Azure Application Gateway: Layer 7 (HTTP/HTTPS) routing using listeners, routing rules, backend pools and health probes; supports path-based routing and Web Application Firewall (WAF).
+Azure Front Door: Global Layer 7 routing, acceleration and weighted backend traffic management.
+3.6 APPLICATION HEALTH PROBES
+Liveness: Is the application process alive?
+Readiness: Can the application receive production requests?
+Startup: Has the application completed its startup process?
+Azure Application Gateway: Uses backend health probes to determine whether backend targets are healthy.
+AKS: Kubernetes uses startup, liveness and readiness probes.
+3.7 ROLLBACK VS ROLLFORWARD
+Rollback: Return to the previously working application version/configuration.
+Rollforward: Fix the problem and deploy a newer corrected version rather than reverting.
+Example: v2 deployment fails → Rollback to v1; alternatively, fix the issue and deploy v2.1.
+3.8 DATABASE COMPATIBILITY
+- During deployment, old and new application versions may run simultaneously.
+- Both versions should remain compatible with the database schema during the transition.
+- Use Expand-and-Contract migration.
+- Avoid destructive schema changes before the old version is retired.
+- Plan data recovery separately.
+3.9 DEPLOYMENT FAILURE TROUBLESHOOTING
+Scenario: New application version deployed, but production users experience errors.
+Troubleshooting:
+1. Check CI/CD pipeline logs and deployment status.
+2. Verify application instance/pod health.
+3. Check readiness and liveness probe failures.
+4. Check Load Balancer/Application Gateway backend health.
+5. Verify traffic routing and backend configuration.
+6. Check application logs and exceptions in Application Insights.
+7. Check CPU, memory and response time in Azure Monitor.
+8. Verify database connectivity, credentials and schema compatibility.
+9. If production impact is significant, stop rollout and restore traffic to the stable version.
+10. Investigate root cause before attempting another deployment.
+3.10 HOW TO SELECT A DEPLOYMENT STRATEGY?
+Blue-Green: Choose when you need separate environments, pre-release validation and fast traffic-based rollback.
+Canary: Choose when you want to gradually expose a new version to real users and monitor its behaviour.
+Rolling: Choose when you want to replace application instances gradually without maintaining two complete environments.
+Recreate: Choose when downtime is acceptable and a simple deployment is sufficient.
+
+======================================================================
+SECTION 4: INTERVIEW SCENARIOS – PRACTICAL ANSWERS
+======================================================================
+Q1. You deployed a new application version, but users started receiving HTTP 500 errors. What will you do?
+ANS: First, I will check Application Insights, application logs and backend health. I will identify whether the issue is related to application code, infrastructure, routing or database connectivity. If production is impacted, I will stop the rollout and restore traffic to the previously stable version. After that, I will investigate the root cause.
+Q2. How will you deploy a new version without downtime?
+ANS: I can use Blue-Green Deployment. I will keep the existing environment serving production traffic, deploy the new version separately, validate its health and functionality, and then switch production traffic to the new environment. I will keep the previous environment available for rollback.
+Q3. How will you release a new version to only 5% of users?
+ANS: I will use Canary Deployment. I will deploy the new version alongside the stable version and configure the traffic-routing component to send 5% of requests to Canary and 95% to Stable. I will monitor errors, latency and application health before increasing traffic.
+Q4. How will you automatically stop a failed Canary deployment?
+ANS: I will define health thresholds using application metrics such as HTTP 5xx error rate, response time and request success rate. The pipeline or progressive delivery tool will evaluate these metrics. If thresholds are breached, it will stop promotion and trigger rollback of Canary traffic.
+Q5. What if the new application version requires database schema changes?
+ANS: I will use backward-compatible database migrations. I will introduce the new schema without immediately removing the old schema, ensure both application versions can work during deployment, and remove obsolete structures only after the old version is retired.
+Q6. What is the biggest challenge in Blue-Green deployment?
+ANS: Maintaining two production-capable environments increases infrastructure cost. Database compatibility, state synchronization, traffic switching and environment configuration consistency also need careful planning.
+Q7. What is the biggest challenge in Canary deployment?
+ANS: Accurate monitoring and traffic distribution. We need sufficient production traffic, reliable health metrics and appropriate routing rules to determine whether the new version is safe to promote.
+Q8. Can Blue-Green and Canary be used together?
+ANS: Yes. We can deploy the new version into a separate Green environment and initially route a small percentage of production traffic to it. After successful monitoring, we gradually increase traffic to Green and eventually complete the cutover.
+
+======================================================================
+SECTION 5: IMPORTANT TERMS TO REMEMBER
+======================================================================
+Blue Environment = Existing stable production environment.
+Green Environment = New application environment.
+Stable Version = Currently trusted production version.
+Canary Version = Newly released version exposed to limited traffic.
+Traffic Switching = Redirecting traffic from one environment to another.
+Traffic Splitting = Distributing traffic between multiple versions.
+Health Check = Verifies application/instance health.
+Smoke Test = Basic test to verify critical application functionality.
+Readiness Probe = Determines whether an instance can receive traffic.
+Liveness Probe = Determines whether an application needs restarting.
+Bake Time = Observation period after a rollout increment before further promotion.
+Rollback = Return to the previous working version.
+Rollforward = Deploy a corrected newer version.
+Expand-and-Contract = Database migration approach that maintains compatibility between old and new application versions.
+Progressive Delivery = Gradual release of application changes with monitoring and controlled promotion.
+
+======================================================================
+SECTION 6: OFFICIAL REFERENCE DOCUMENTATION
+======================================================================
+Microsoft Learn – Use these as the primary reference material.
+
+1. Azure Well-Architected Framework – Safe Deployments:
+https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/safe-deployments
+
+2. Blue-Green Deployments Using Azure Front Door:
+https://learn.microsoft.com/en-us/azure/frontdoor/blue-green-deployment
+
+3. Azure DevOps – Deployment Jobs:
+https://learn.microsoft.com/en-us/azure/devops/pipelines/process/deployment-jobs
+
+4. Azure DevOps – Deployment Strategy YAML:
+https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema/jobs-deployment-strategy
+
+5. AKS – Zero-Downtime Migration:
+https://learn.microsoft.com/en-us/azure/aks/zero-downtime-migration
+
+6. Azure Cloud Adoption Framework – Deploy Cloud-Native Solutions:
+https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/cloud-native/deploy-cloud-native-solutions
+======================================================================
+END OF NOTES
+======================================================================

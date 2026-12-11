@@ -1,0 +1,376 @@
+```text
+============================================================
+             TOPIC 04 - AKS STORAGE & VOLUMES
+============================================================
+
+01. WHY DOES AKS NEED STORAGE?
+------------------------------------------------------------
+- Pods are temporary. They can be deleted, recreated or moved
+  to another Worker Node.
+- If application data is stored only inside a container's
+  writable layer, it can be lost when that container is replaced.
+- Persistent storage keeps application data available beyond
+  the lifetime of an individual Pod.
+
+EXAMPLE:
+  Backend Pod writes database files
+          |
+          v
+  Pod gets deleted
+          |
+          v
+  New Pod is created
+          |
+          v
+  Persistent Volume reconnects the stored data.
+
+02. TYPES OF STORAGE
+------------------------------------------------------------
+A. EPHEMERAL STORAGE:
+   - Temporary storage used during a Pod's lifetime.
+   - Example: emptyDir volume.
+   - Data is removed when the Pod is deleted.
+   - Used for temporary files, cache and processing data.
+
+B. PERSISTENT STORAGE:
+   - Data remains available even if the Pod is deleted.
+   - Can be attached to a replacement Pod.
+   - Used for application data that must be retained.
+
+03. AZURE DISK vs AZURE FILES
+------------------------------------------------------------
+A. AZURE DISK:
+   - Provides block storage to a Pod through an attached
+     Azure Managed Disk.
+   - Normally used when an application needs its own disk.
+   - ReadWriteOnce (RWO): Can be mounted as read-write
+     by one node at a time.
+   - Commonly used for databases and stateful applications.
+
+B. AZURE FILES:
+   - Provides a shared file system through SMB or NFS.
+   - Multiple Pods on different nodes can access the same
+     file share using ReadWriteMany (RWX).
+   - Used for shared files, application content and uploads.
+
+EXAMPLE:
+  Azure Disk  -> Database files for a workload.
+  Azure Files -> Shared files accessed by multiple Pods.
+
+IMPORTANT:
+- Azure Disk = Block storage.
+- Azure Files = Shared file storage.
+- Both are Azure storage services and may cost money.
+- RWO means one node, not necessarily only one Pod.
+- Actual access depends on the storage protocol and configuration.
+
+04. PV (PERSISTENT VOLUME)
+------------------------------------------------------------
+- PV is a storage resource registered in Kubernetes.
+- It represents persistent storage available to the cluster.
+- It can be backed by an Azure Managed Disk or Azure File Share.
+- PV can exist beyond the lifetime of an individual Pod.
+
+05. PVC (PERSISTENT VOLUME CLAIM)
+------------------------------------------------------------
+- PVC is a request for storage made by an application.
+- It specifies required storage size, access mode and
+  optionally a StorageClass.
+- Kubernetes matches the PVC with a suitable PV.
+- A Pod uses the PVC to access the storage.
+
+REMEMBER:
+  PV  = Available storage.
+  PVC = Application's request for storage.
+
+06. STORAGECLASS
+------------------------------------------------------------
+- StorageClass defines how Kubernetes should create storage
+  when an application requests it.
+- It specifies the storage provisioner, storage type,
+  performance tier and reclaim policy.
+
+COMMON AKS STORAGE CLASSES:
+  managed-csi          -> Standard SSD Azure Disk.
+  managed-csi-premium  -> Premium SSD Azure Disk.
+  azurefile-csi        -> Standard Azure File Share.
+  azurefile-csi-premium-> Premium Azure File Share.
+
+EXAMPLE:
+  PVC requests 20 GiB using managed-csi
+          |
+          v
+  StorageClass selects Azure Disk configuration
+          |
+          v
+  Azure Disk is dynamically created
+          |
+          v
+  PV is created and bound to the PVC.
+
+07. STATIC vs DYNAMIC PROVISIONING
+------------------------------------------------------------
+STATIC:
+  - Administrator creates the Azure storage resource and PV.
+  - PVC requests storage and gets matched with an available PV.
+  - Used when existing storage must be connected.
+
+DYNAMIC:
+  - Application creates a PVC with a StorageClass.
+  - Kubernetes requests the CSI driver to provision storage.
+  - Azure Disk or Azure File Share is created automatically.
+  - PV is created and bound to the PVC.
+
+DYNAMIC FLOW:
+  APPLICATION PVC
+       |
+       v
+  STORAGECLASS
+       |
+       v
+  CSI DRIVER
+       |
+       v
+  AZURE DISK / AZURE FILE SHARE
+       |
+       v
+  PERSISTENT VOLUME (PV)
+       |
+       v
+  PVC BOUND TO PV
+       |
+       v
+  POD MOUNTS STORAGE
+
+08. CSI DRIVER (CONTAINER STORAGE INTERFACE)
+------------------------------------------------------------
+- CSI is a standard interface that allows storage systems
+  to work with Kubernetes.
+- AKS uses CSI drivers to manage Azure storage resources.
+- Azure Disk CSI Driver manages Azure Managed Disks.
+- Azure Files CSI Driver manages Azure File Shares.
+
+DRIVER NAMES:
+  Azure Disk  = disk.csi.azure.com
+  Azure Files = file.csi.azure.com
+
+IMPORTANT:
+- CSI Driver connects Kubernetes storage requests with
+  the actual Azure storage service.
+- AKS uses CSI drivers by default for Azure Disk and Files.
+
+09. HOW DOES A POD USE PERSISTENT STORAGE?
+------------------------------------------------------------
+  APPLICATION POD
+       |
+       v
+  PVC (Storage Request)
+       |
+       v
+  PV (Assigned Storage)
+       |
+       v
+  CSI DRIVER
+       |
+       v
+  AZURE DISK / AZURE FILES
+       |
+       v
+  POD CONTAINER MOUNTS STORAGE
+       |
+       v
+  APPLICATION READS / WRITES DATA
+
+EXAMPLE:
+  Container Mount Path = /app/data
+
+  Application writes a file to /app/data.
+  The file is stored in the mounted Azure-backed volume,
+  not only in the container's writable layer.
+
+============================================================
+INTERVIEW QUICK REVISION
+============================================================
+Q1. Why do we need persistent storage in AKS?
+    To keep application data available even when Pods are deleted
+    or recreated.
+
+Q2. Difference between Azure Disk and Azure Files?
+    Azure Disk provides block storage, generally for one node.
+    Azure Files provides shared file storage for multiple nodes.
+
+Q3. What is PV?
+    A persistent storage resource available to Kubernetes.
+
+Q4. What is PVC?
+    An application's request for a specific amount of storage.
+
+Q5. What is StorageClass?
+    It defines how storage should be provisioned and configured.
+
+Q6. Static vs Dynamic Provisioning?
+    Static uses storage created beforehand; Dynamic creates
+    storage automatically through a StorageClass and CSI driver.
+
+Q7. What is CSI?
+    A standard interface through which Kubernetes works
+    with storage drivers.
+
+Q8. What happens to Azure Disk data when a Pod is deleted?
+    The persistent data remains and can be mounted by another Pod,
+    subject to the volume's lifecycle and reclaim configuration.
+
+============================================================
+```text
+04. AKS STORAGE & VOLUMES
+======================================================================
+1. WHY DOES AKS NEED STORAGE?
+   - Pods are temporary and can be deleted or recreated at any time.
+   - Application data that must survive Pod replacement needs persistent storage.
+   - Example: ICMS backend may need temporary processing files, while database data needs persistent storage.
+----------------------------------------------------------------------
+2. TYPES OF STORAGE
+   A. EPHEMERAL STORAGE:
+      - Temporary storage used during a Pod's lifetime.
+      - Example: emptyDir volume.
+      - Data remains available if a container restarts within the same Pod.
+      - Data is deleted when the Pod is removed from its node.
+      - Used for temporary files, cache and intermediate processing data.
+      - Uses local node storage by default; can also use memory (tmpfs).
+
+   B. PERSISTENT STORAGE:
+      - Storage that exists independently of a Pod's lifecycle.
+      - Data remains available even if a Pod is deleted and recreated.
+      - Example: Azure Managed Disk and Azure Files.
+      - Used for application data that must be retained.
+----------------------------------------------------------------------
+3. IMPORTANT: POD EPHEMERAL vs EPHEMERAL OS DISK
+   A. POD EPHEMERAL:
+      - Means a Kubernetes Pod is temporary and disposable.
+      - Kubernetes can replace a failed or deleted Pod with a new Pod.
+      - The new Pod may receive a different IP address.
+      - Its temporary emptyDir data does not carry over to the new Pod.
+
+   B. EPHEMERAL OS DISK:
+      - This is an Azure VM OS disk configuration, not a Kubernetes Pod feature.
+      - The Worker Node VM's OS disk is stored on the physical Azure host's local storage.
+      - It provides faster node provisioning, scaling and upgrades, with lower disk read/write latency.
+      - OS disk data is not persisted in Azure Storage like a Managed OS Disk.
+      - If the VM is redeployed or reimaged, the OS disk is recreated and its previous contents are lost.
+      - Requires a compatible VM size and sufficient local cache/temporary storage.
+
+   C. MANAGED OS DISK vs EPHEMERAL OS DISK:
+      Managed OS Disk  -> OS disk is persisted in Azure Storage.
+      Ephemeral OS Disk -> OS disk is stored on the physical Azure host.
+
+   IMPORTANT:
+      - Pod Ephemeral = Kubernetes Pod lifecycle concept.
+      - Ephemeral OS Disk = Azure Worker Node VM disk configuration.
+      - emptyDir = Temporary storage volume associated with a Pod.
+      - These are three different concepts.
+----------------------------------------------------------------------
+4. AZURE DISK vs AZURE FILES
+   A. AZURE DISK:
+      - Block storage attached to a Worker Node and mounted into a Pod.
+      - Commonly used for stateful workloads requiring persistent disk storage.
+      - Typically supports ReadWriteOnce (RWO) access mode.
+      - RWO means the volume can be mounted read-write by one node at a time, not necessarily one Pod.
+
+   B. AZURE FILES:
+      - Managed shared file storage using SMB or NFS.
+      - Can be mounted by multiple Pods across different nodes.
+      - Commonly used when multiple application instances need shared files.
+      - Supports ReadWriteMany (RWX), depending on protocol and configuration.
+----------------------------------------------------------------------
+5. KUBERNETES STORAGE COMPONENTS
+   A. PV (PersistentVolume):
+      - Represents a persistent storage resource available to the cluster.
+      - It can be backed by Azure Disk or Azure Files.
+
+   B. PVC (PersistentVolumeClaim):
+      - A request made by an application for persistent storage.
+      - Example: Backend Pod requests a 20 GB persistent volume through a PVC.
+
+   C. STORAGECLASS:
+      - Defines how storage should be provisioned.
+      - Specifies storage type and provisioner-related settings.
+      - Can be used for automatic storage provisioning.
+
+   D. CSI DRIVER (Container Storage Interface):
+      - Connects Kubernetes storage operations with Azure storage services.
+      - Azure Disk CSI Driver: disk.csi.azure.com
+      - Azure Files CSI Driver: file.csi.azure.com
+----------------------------------------------------------------------
+6. STATIC vs DYNAMIC PROVISIONING
+   A. STATIC PROVISIONING:
+      - Storage is created beforehand by an administrator.
+      - A PV is created and then claimed through a PVC.
+
+   B. DYNAMIC PROVISIONING:
+      - Storage is created automatically when an application requests it through a PVC.
+      - The StorageClass defines the provisioning configuration.
+----------------------------------------------------------------------
+7. HOW POD USES PERSISTENT STORAGE
+   Application Pod
+        |
+        v
+   PVC (PersistentVolumeClaim)
+        |
+        v
+   StorageClass
+        |
+        v
+   CSI Driver
+        |
+        v
+   Azure Disk / Azure Files
+        |
+        v
+   Storage mounted inside the container at the configured path.
+
+   NOTE:
+   - A Pod uses a PVC to request persistent storage.
+   - Kubernetes and the CSI driver handle the storage provisioning and mounting process.
+----------------------------------------------------------------------
+8. ICMS PROJECT EXAMPLE
+   .NET BACKEND POD
+        |
+        +---- emptyDir
+        |       +--> Temporary report files / cache
+        |
+        +---- PVC
+                +--> Persistent storage backed by Azure Disk or Azure Files,
+                     depending on application requirements.
+
+   - Temporary processing files can use emptyDir.
+   - Data that must survive Pod replacement needs persistent storage.
+   - Azure SQL Database is a managed database service; it does not need
+     an AKS PVC for its database storage.
+----------------------------------------------------------------------
+9. INTERVIEW QUESTIONS
+   Q1. What happens to emptyDir data when a container restarts?
+       -> Data remains as long as the same Pod exists.
+
+   Q2. What happens to emptyDir data when a Pod is deleted?
+       -> The data is deleted.
+
+   Q3. What is the difference between Azure Disk and Azure Files?
+       -> Azure Disk provides block storage; Azure Files provides shared file storage.
+
+   Q4. What is the difference between PV and PVC?
+       -> PV represents available persistent storage; PVC is an application's request for that storage.
+
+   Q5. What is a CSI driver?
+       -> It connects Kubernetes storage operations with the underlying storage provider.
+
+   Q6. What is dynamic provisioning?
+       -> Storage is automatically created when an application requests it through a PVC.
+
+   Q7. What is the difference between Pod Ephemeral and Ephemeral OS Disk?
+       -> Pod Ephemeral describes the temporary lifecycle of a Kubernetes Pod.
+          Ephemeral OS Disk is the local OS disk configuration of an Azure VM.
+
+   Q8. Does Ephemeral OS Disk store application data permanently?
+       -> No. It is intended for the Worker Node operating system, not permanent application data.
+----------------------------------------------------------------------
+```

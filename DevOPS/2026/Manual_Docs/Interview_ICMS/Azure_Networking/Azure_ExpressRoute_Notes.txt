@@ -1,0 +1,519 @@
+================================================================================
+                       AZURE EXPRESSROUTE - TECHNICAL NOTES
+================================================================================
+01. WHAT IS AZURE EXPRESSROUTE?
+--------------------------------------------------------------------------------
+- Azure ExpressRoute is a hybrid connectivity service that connects an
+  organization's on-premises network to Microsoft Cloud through a private
+  connection provided by a connectivity provider.
+- Unlike VPN Gateway, ExpressRoute does not send traffic over the public
+  internet. It uses a private connectivity path through the provider and
+  Microsoft's network.
+- WHY: Provides more predictable network performance, consistent latency,
+  higher bandwidth options and private network connectivity.
+- WHEN: Large enterprises, financial organizations and production environments
+  requiring reliable connectivity between data centres and Azure.
+
+EXAMPLE:
+  On-premises Data Centre ---> ExpressRoute ---> Azure VNet
+  On-premises Network       : 192.168.1.0/24
+  Azure VNet                : 10.0.0.0/16
+
+IMPORTANT:
+  Private connectivity does NOT mean traffic is automatically encrypted.
+  ExpressRoute does not provide encryption by default. Additional encryption
+  mechanisms can be configured when required.
+
+================================================================================
+02. EXPRESSROUTE - MAIN COMPONENTS
+--------------------------------------------------------------------------------
+1. EXPRESSROUTE CIRCUIT
+   - An Azure resource representing a logical private connection between
+     the organization's network and Microsoft's network through a provider.
+   - Defines connectivity provider, peering location, bandwidth and SKU.
+   - Each circuit has a unique Service Key (S-Key) used by the connectivity
+     provider to identify and provision the circuit.
+   - Bandwidth is shared across the peerings configured on that circuit.
+
+2. CONNECTIVITY PROVIDER
+   - A telecom/network provider that establishes connectivity between the
+     organization's on-premises network and Microsoft's network.
+   - Examples include supported ExpressRoute service providers.
+
+3. EXPRESSROUTE GATEWAY
+   - A Virtual Network Gateway of type ExpressRoute, deployed inside the
+     Azure VNet's dedicated GatewaySubnet.
+   - Connects the Azure VNet to the ExpressRoute circuit.
+   - Handles routing between the VNet and ExpressRoute connection.
+
+4. EXPRESSROUTE CONNECTION
+   - An Azure resource that links the ExpressRoute Gateway with the
+     ExpressRoute circuit.
+   - Defines the connection between the Azure VNet and the circuit.
+
+5. PEERING
+   - Defines the routing configuration between the organization's network
+     and Microsoft's network over the ExpressRoute circuit.
+   - Main types: Azure Private Peering and Microsoft Peering.
+
+IMPORTANT DIFFERENCE:
+   ExpressRoute Circuit = Private connectivity to Microsoft network.
+   ExpressRoute Gateway = Connects Azure VNet to the circuit.
+   ExpressRoute Connection = Links gateway and circuit.
+   Connectivity Provider = Establishes the physical/network connectivity.
+
+================================================================================
+03. EXPRESSROUTE - ARCHITECTURE AND TRAFFIC FLOW
+--------------------------------------------------------------------------------
+  ON-PREMISES DATA CENTRE
+           |
+      Company Router
+           |
+           |
+   CONNECTIVITY PROVIDER
+           |
+           |
+    EXPRESSROUTE CIRCUIT
+           |
+           |
+     MICROSOFT NETWORK
+           |
+           |
+   EXPRESSROUTE GATEWAY
+           |
+       GATEWAYSUBNET
+           |
+        AZURE VNET
+           |
+       +---+---+
+       |       |
+    Subnet-1 Subnet-2
+       |       |
+      VM-1    VM-2
+
+HOW IT WORKS:
+1. The organization establishes connectivity with an ExpressRoute provider.
+2. The provider provisions the ExpressRoute circuit.
+3. Azure private peering is configured on the circuit for private VNet access.
+4. ExpressRoute Gateway is deployed inside the Azure VNet.
+5. An ExpressRoute Connection links the gateway with the circuit.
+6. BGP exchanges network routes between the on-premises network and Azure.
+7. Resources communicate using private IP addresses, subject to routing
+   and network security configurations.
+
+IMPORTANT:
+   ExpressRoute Circuit alone does not connect an Azure VNet.
+   We also need ExpressRoute Gateway and ExpressRoute Connection.
+
+================================================================================
+04. EXPRESSROUTE PEERING TYPES
+--------------------------------------------------------------------------------
+Peering defines how routes are exchanged between the organization's network
+and Microsoft's network over an ExpressRoute circuit.
+
+1. AZURE PRIVATE PEERING
+   - Provides connectivity between the on-premises network and private
+     IP addresses of resources inside Azure VNets.
+   - Used for Azure VMs, private workloads and other supported VNet resources.
+   - Uses BGP for dynamic route exchange.
+   - This is the peering required for connecting an on-premises data centre
+     to private Azure infrastructure.
+
+   EXAMPLE:
+   On-premises Server (192.168.1.10) <----> Azure VM (10.0.1.10)
+
+2. MICROSOFT PEERING
+   - Provides connectivity to supported Microsoft public endpoints and
+     Microsoft cloud services using their public IP addresses.
+   - Examples include Microsoft 365 and supported Azure public services.
+   - Requires additional routing and public IP address configuration.
+
+   EXAMPLE:
+   On-premises Network <----> Microsoft 365 public endpoints.
+
+IMPORTANT:
+   Azure Private Peering = Private IP connectivity to Azure VNets.
+   Microsoft Peering     = Public IP connectivity to supported Microsoft
+                           cloud services.
+
+   NOTE: Azure Private Peering is the primary requirement for our
+         on-premises-to-Azure-VNet connectivity scenario.
+
+================================================================================
+05. AZURE PORTAL - EXPRESSROUTE CIRCUIT CREATION
+--------------------------------------------------------------------------------
+PORTAL:
+   Azure Portal -> Search "ExpressRoute" -> + Create
+
+A. PROJECT DETAILS
+   Subscription   : Select Azure subscription.
+   Resource Group : Select resource group.
+   Region         : Select appropriate Azure region.
+
+B. CIRCUIT DETAILS
+   Name:
+   - Provide a unique ExpressRoute circuit name.
+
+   Provider:
+   - Select the supported connectivity provider.
+   - The provider establishes the private network connection.
+
+   Peering Location:
+   - Select the physical connectivity location where the provider connects
+     to Microsoft's network.
+   - This is not necessarily the same as the Azure VNet region.
+
+   Bandwidth:
+   - Select the required circuit bandwidth.
+   - Determines the provisioned capacity of the circuit.
+   - Choose according to expected network traffic requirements.
+
+C. SKU
+
+   1. LOCAL
+      - Provides connectivity to supported Azure regions associated with
+        the selected ExpressRoute peering location.
+      - Suitable when connectivity is required within a specific local
+        geographic area.
+
+   2. STANDARD
+      - Provides connectivity within the applicable geopolitical region.
+      - Suitable for organizations connecting to Azure regions within
+        the same geopolitical area.
+
+   3. PREMIUM
+      - Extends connectivity across geopolitical boundaries.
+      - Provides increased route limits and VNet connectivity limits.
+      - Suitable for organizations requiring broader global connectivity.
+
+D. BILLING MODEL
+   1. METERED DATA:
+      - Inbound data transfer is free.
+      - Outbound data transfer is charged per GB.
+
+   2. UNLIMITED DATA:
+      - Monthly circuit charge includes inbound and outbound data transfer.
+      - Suitable when large volumes of data are transferred.
+
+   RECOMMENDATION:
+   Select SKU and billing model based on geographic requirements, bandwidth
+   and expected data transfer.
+
+E. REVIEW + CREATE
+   - Validate the selected configuration and create the circuit.
+   - The connectivity provider must provision the circuit before it becomes
+     available for use.
+
+IMPORTANT:
+   Creating the circuit in Azure does not automatically establish the
+   physical connectivity. Provider provisioning is also required.
+
+================================================================================
+06. EXPRESSROUTE - PEERING CONFIGURATION
+--------------------------------------------------------------------------------
+PORTAL:
+   ExpressRoute Circuit -> Peerings -> + Azure Private / Microsoft
+
+AZURE PRIVATE PEERING CONFIGURATION:
+- Peer ASN (Autonomous System Number):
+  ASN of the organization's on-premises network/router.
+
+- IPv4 Primary Subnet:
+  IP subnet used for the primary BGP peering connection.
+
+- IPv4 Secondary Subnet:
+  IP subnet used for the secondary BGP peering connection.
+
+- VLAN ID:
+  Identifies the VLAN associated with the peering configuration.
+
+- Shared Key:
+  Optional MD5 authentication key for BGP peering.
+
+- IPv6 Peering:
+  Optional IPv6 peering configuration, where required.
+
+IMPORTANT:
+   Primary and secondary peering subnets provide separate BGP sessions
+   for redundant connectivity.
+
+   The provider may manage some Layer 3 routing configuration depending
+   on the selected connectivity model.
+
+================================================================================
+07. EXPRESSROUTE GATEWAY - AZURE PORTAL CONFIGURATION
+--------------------------------------------------------------------------------
+PORTAL:
+   Azure Portal -> Virtual Network Gateways -> + Create
+
+A. PROJECT DETAILS
+   Subscription   : Select subscription.
+   Resource Group : Select resource group.
+
+B. INSTANCE DETAILS
+   Name       : Provide ExpressRoute Gateway name.
+   Region     : Must match the target VNet region.
+   Gateway Type: ExpressRoute.
+   Gateway SKU : Select according to throughput and performance requirements.
+
+   IMPORTANT:
+   ExpressRoute Gateway is a Virtual Network Gateway of type ExpressRoute.
+   Do not select VPN when creating an ExpressRoute Gateway.
+
+C. VIRTUAL NETWORK
+   - Select the Azure VNet where the gateway will be deployed.
+   - GatewaySubnet must exist inside the selected VNet.
+   - Microsoft recommends /27 or larger for most configurations.
+
+D. PUBLIC IP
+   - Azure automatically assigns a Standard public IP to the ExpressRoute
+     Gateway in current portal configurations.
+   - This is a gateway resource requirement; ExpressRoute data traffic uses
+     the private ExpressRoute connectivity path, not this public IP endpoint.
+
+E. REVIEW + CREATE
+   - Validate configuration and deploy the gateway.
+   - Deployment can take up to 45 minutes.
+
+IMPORTANT:
+   ExpressRoute Gateway and VPN Gateway are different gateway types.
+   Both can be deployed in the same GatewaySubnet in a supported
+   coexistence configuration.
+
+================================================================================
+08. EXPRESSROUTE CONNECTION - LINK GATEWAY WITH CIRCUIT
+--------------------------------------------------------------------------------
+PORTAL:
+   Virtual Network Gateway -> Connections -> + Add
+
+IMPORTANT SETTINGS:
+- Connection Type:
+  Select ExpressRoute.
+
+- Virtual Network Gateway:
+  Select the previously created ExpressRoute Gateway.
+
+- ExpressRoute Circuit:
+  Select the ExpressRoute circuit to connect.
+
+- Redeem Authorization:
+  Used when connecting to a circuit belonging to another subscription
+  or tenant through an authorization key.
+
+- Routing Weight:
+  Used to influence route preference when multiple ExpressRoute circuits
+  are connected to the same gateway. Higher weight is preferred.
+
+- FastPath:
+  Optional feature that allows eligible traffic to bypass the ExpressRoute
+  Gateway data path, improving performance.
+
+After configuration -> Review + Create -> Create.
+
+IMPORTANT:
+   The ExpressRoute circuit, gateway and connection are separate Azure
+   resources and must be configured correctly for connectivity.
+
+================================================================================
+09. IMPORTANT EXPRESSROUTE CONCEPTS
+--------------------------------------------------------------------------------
+1. BGP (Border Gateway Protocol)
+   - Routing protocol used to exchange network routes dynamically between
+     the on-premises network and Microsoft network.
+   - Avoids manually maintaining every network route.
+
+2. ASN (Autonomous System Number)
+   - Identifies an autonomous routing system in BGP.
+   - Configured on the on-premises router and used during BGP peering.
+
+3. EXPRESSROUTE PREMIUM
+   - Add-on that extends global connectivity and increases route/VNet
+     connectivity limits.
+   - Useful for organizations connecting across geopolitical regions.
+
+4. EXPRESSROUTE FASTPATH
+   - Allows eligible traffic to bypass the ExpressRoute Gateway data path.
+   - Improves network performance by reducing gateway processing.
+   - Requires supported gateway and circuit configurations.
+
+5. EXPRESSROUTE GLOBAL REACH
+   - Connects separate on-premises locations through their ExpressRoute
+     circuits using Microsoft's network.
+   - Useful when multiple company data centres need private connectivity.
+
+6. EXPRESSROUTE LOCAL
+   - A circuit SKU designed for local connectivity to supported Azure regions.
+   - Can provide cost-effective data transfer for workloads near the
+     selected ExpressRoute peering location.
+
+7. EXPRESSROUTE CIRCUIT REDUNDANCY
+   - Each ExpressRoute circuit has redundant connectivity within its
+     peering location.
+   - For maximum resiliency, Microsoft recommends two circuits in
+     two different peering locations.
+
+8. ENCRYPTION
+   - ExpressRoute does not encrypt traffic by default.
+   - Additional encryption mechanisms can be configured when required.
+
+================================================================================
+10. VPN GATEWAY vs EXPRESSROUTE
+--------------------------------------------------------------------------------
+PARAMETER             VPN GATEWAY             EXPRESSROUTE
+--------------------------------------------------------------------------------
+Connectivity          Public Internet         Private Provider Connection
+Encryption            IPsec/IKE               Not automatic
+Network Path          Public Internet         Microsoft Network
+Latency               Internet-dependent      More predictable
+Bandwidth             Depends on VPN SKU      Circuit bandwidth
+Setup                 Relatively simple       Provider coordination required
+Cost                  Comparatively lower     Comparatively higher
+BGP                   Supported               Supported
+Use Case              General hybrid access   Enterprise connectivity
+--------------------------------------------------------------------------------
+
+REMEMBER:
+   VPN Gateway   = Encrypted tunnel over public internet.
+   ExpressRoute  = Private connectivity through a connectivity provider.
+
+================================================================================
+11. EXPRESSROUTE TROUBLESHOOTING
+--------------------------------------------------------------------------------
+SCENARIO 1: EXPRESSROUTE CIRCUIT NOT PROVISIONED
+Possible causes: Provider provisioning incomplete or incorrect circuit details.
+CHECK: Circuit status, Service Key (S-Key), provider provisioning status and
+       connectivity provider confirmation.
+
+SCENARIO 2: BGP PEERING NOT ESTABLISHED
+Possible causes: Incorrect ASN, VLAN ID, peering subnet or BGP configuration.
+CHECK: Peer ASN, primary/secondary subnets, VLAN ID, BGP session status and
+       provider router configuration.
+
+SCENARIO 3: CIRCUIT CONNECTED BUT AZURE VM NOT REACHABLE
+Possible causes: Missing routes, incorrect peering, NSG restrictions or
+                 incorrect on-premises routing.
+CHECK: ExpressRoute learned routes, advertised routes, effective routes on
+       Azure VM NIC, NSGs and on-premises routing table.
+
+SCENARIO 4: EXPRESSROUTE GATEWAY CONNECTION NOT ESTABLISHED
+Possible causes: Incorrect gateway/circuit selection, unsupported SKU
+                 combination or circuit provisioning issue.
+CHECK: ExpressRoute Gateway status, circuit provisioning status and
+       connection status.
+
+SCENARIO 5: HIGH LATENCY OR PACKET LOSS
+Possible causes: Provider network issues, bandwidth saturation or routing
+                 problems.
+CHECK: Circuit metrics, bandwidth utilization, provider network status,
+       BGP routes and Network Insights.
+
+IMPORTANT:
+   Circuit provisioning, BGP peering and ExpressRoute Gateway connection
+   are separate stages. Troubleshoot each stage independently.
+
+================================================================================
+12. MONITORING AND DIAGNOSTICS
+--------------------------------------------------------------------------------
+PORTAL:
+   ExpressRoute Circuit -> Monitoring -> Metrics / Diagnostic Settings
+
+IMPORTANT MONITORING AREAS:
+- Circuit Availability : Check circuit connectivity and availability.
+- BGP Availability     : Monitor BGP peering/session status.
+- ARP Availability     : Verify Layer 2 connectivity between peering routers.
+- Bandwidth Utilization: Monitor incoming and outgoing traffic.
+- Connection Health    : Monitor ExpressRoute Gateway-to-circuit connectivity.
+
+TOOLS:
+- Azure Monitor: Monitor circuit metrics and configure alerts.
+- Network Insights: View ExpressRoute network health and connectivity.
+- Connection Monitor: Monitor network connectivity and performance.
+
+================================================================================
+13. IMPORTANT INTERVIEW QUESTIONS
+--------------------------------------------------------------------------------
+Q1. What is Azure ExpressRoute?
+A : Provides private connectivity between an organization's on-premises
+    network and Microsoft Cloud through a connectivity provider.
+
+Q2. What is an ExpressRoute Circuit?
+A : A logical connection representing private connectivity between the
+    organization's network and Microsoft's network.
+
+Q3. What is ExpressRoute Gateway?
+A : A Virtual Network Gateway of type ExpressRoute that connects an Azure
+    VNet to an ExpressRoute circuit.
+
+Q4. Difference between ExpressRoute Circuit and Gateway?
+A : Circuit provides connectivity to Microsoft's network; Gateway connects
+    that circuit to an Azure VNet.
+
+Q5. What is ExpressRoute Peering?
+A : Routing configuration that determines how network routes are exchanged
+    between the organization's network and Microsoft.
+
+Q6. Difference between Private and Microsoft Peering?
+A : Private Peering provides connectivity to private Azure VNet resources;
+    Microsoft Peering provides connectivity to supported Microsoft public
+    endpoints and cloud services.
+
+Q7. Does ExpressRoute use the public internet?
+A : No. It uses private connectivity through a connectivity provider.
+
+Q8. Is ExpressRoute traffic encrypted by default?
+A : No. ExpressRoute provides private connectivity but does not automatically
+    encrypt traffic.
+
+Q9. What is the purpose of BGP?
+A : Dynamically exchanges network routes between on-premises and Microsoft
+    networks.
+
+Q10. What is ExpressRoute Global Reach?
+A  : Connects separate on-premises locations through their ExpressRoute
+     circuits using Microsoft's network.
+
+Q11. What is ExpressRoute FastPath?
+A  : Allows eligible traffic to bypass the ExpressRoute Gateway data path,
+     improving network performance.
+
+Q12. What happens if an ExpressRoute circuit fails?
+A  : Connectivity through that circuit can be interrupted. A separately
+     configured redundant circuit or VPN backup can provide an alternative
+     connectivity path.
+
+Q13. Can multiple VNets connect to one ExpressRoute circuit?
+A  : Yes. Multiple VNets can connect through ExpressRoute Gateway connections,
+     subject to circuit SKU and service limits.
+
+Q14. Can VPN Gateway and ExpressRoute Gateway coexist?
+A  : Yes. Both gateway types can share a GatewaySubnet in a supported
+     coexistence configuration.
+
+================================================================================
+14. PRACTICAL INFRASTRUCTURE CHECKLIST
+--------------------------------------------------------------------------------
+BEFORE DEPLOYMENT:
+[ ] Confirm connectivity provider and peering location.
+[ ] Select ExpressRoute bandwidth and SKU.
+[ ] Select appropriate billing model.
+[ ] Create ExpressRoute circuit.
+[ ] Complete provider provisioning.
+[ ] Configure required peering.
+[ ] Confirm BGP and ASN configuration.
+[ ] Create Azure VNet and GatewaySubnet.
+[ ] Select suitable ExpressRoute Gateway SKU.
+
+AFTER DEPLOYMENT:
+[ ] Verify circuit provisioning status.
+[ ] Verify private peering and BGP sessions.
+[ ] Verify ExpressRoute Gateway deployment.
+[ ] Create ExpressRoute Connection.
+[ ] Verify gateway-to-circuit connectivity.
+[ ] Check advertised and learned routes.
+[ ] Test on-premises-to-Azure private connectivity.
+[ ] Configure monitoring, diagnostics and alerts.
+[ ] Validate redundancy and backup connectivity.
+
+================================================================================
+END OF AZURE EXPRESSROUTE NOTES
+================================================================================

@@ -1,0 +1,582 @@
+============================================================
+SECTION 3: AZURE FIREWALL – NETWORK INTEGRATION
+============================================================
+
+1. INTEGRATE AZURE FIREWALL WITH HUB VNET
+------------------------------------------
+What does integration mean?
+- Azure Firewall is deployed inside a dedicated subnet of the Hub VNet.
+- Spoke VNets are connected to the Hub VNet using VNet Peering.
+- User Defined Routes (UDRs) are configured on workload subnets to send selected traffic through Azure Firewall.
+- Firewall Policy controls which traffic is allowed or denied.
+- This setup allows multiple Spoke VNets to use one centrally managed Firewall.
+
+Example:
+  HUB VNET: 10.0.0.0/16
+  |
+  |-- AzureFirewallSubnet: 10.0.1.0/26
+  |-- GatewaySubnet:       10.0.2.0/27
+  |
+  |------ VNet Peering ------ SPOKE 1: 10.1.0.0/16
+  |                           |-- Frontend Subnet
+  |                           |-- Backend Subnet
+  |
+  |------ VNet Peering ------ SPOKE 2: 10.2.0.0/16
+                              |-- Application Subnet
+                              |-- Database Subnet
+
+Traffic flow:
+  Spoke VM → UDR → Hub Firewall → Destination
+
+Why do we use this design?
+- We don't need to deploy a separate Firewall in every Spoke.
+- Security rules can be managed centrally.
+- We can inspect traffic moving between different Spokes.
+- We can control outbound internet access from multiple workloads.
+- Shared network services can be maintained in one central location.
+
+IMPORTANT:
+Deploying Firewall and creating VNet Peering is not enough.
+We also need correct routing and Firewall rules.
+
+2. HUB AND SPOKE ARCHITECTURE
+------------------------------
+What is Hub and Spoke?
+- Hub and Spoke is a network architecture in which one central VNet (Hub) connects multiple workload VNets (Spokes).
+- The Hub contains shared network services.
+- Spokes contain application workloads.
+- Each Spoke connects to the Hub using VNet Peering.
+- Azure Firewall is generally deployed in the Hub for centralized traffic inspection.
+- VPN Gateway or ExpressRoute Gateway can also be deployed in the Hub for on-premises connectivity.
+
+HUB VNET – Usually contains:
+- Azure Firewall
+- VPN Gateway / ExpressRoute Gateway
+- Azure Bastion
+- Shared DNS services
+- Other shared network services
+
+SPOKE VNET – Usually contains:
+- Application VMs
+- Frontend and Backend workloads
+- AKS clusters
+- Database workloads
+- Other application resources
+
+Why do we use Hub and Spoke?
+- Centralizes network security.
+- Avoids deploying duplicate Firewall and Gateway resources.
+- Separates shared infrastructure from application workloads.
+- Makes network management easier.
+- Allows different application teams to use separate VNets.
+
+Practical Example:
+- Spoke 1 hosts the Insurance Application.
+- Spoke 2 hosts the Reporting Application.
+- Spoke 3 hosts the Shared Database workload.
+- All Spokes use the central Hub Firewall for required traffic inspection.
+
+IMPORTANT: VNet Peering is NON-TRANSITIVE.
+- Spoke 1 can communicate with the Hub if peering and security allow it.
+- Spoke 2 can communicate with the Hub if peering and security allow it.
+- Spoke 1 cannot automatically communicate with Spoke 2 through the Hub.
+- We need additional routing through the Firewall or direct peering.
+
+3. VNET PEERING – HUB-TO-SPOKE CONNECTIVITY
+--------------------------------------------
+What is VNet Peering?
+- VNet Peering connects two Azure Virtual Networks.
+- It allows resources in connected VNets to communicate using private IP addresses.
+- Traffic travels over Microsoft's private backbone network.
+- Peering can connect VNets in the same region or different regions.
+- Peered VNets can belong to different subscriptions.
+- VNet address spaces must not overlap.
+
+Example:
+  Hub VNet:   10.0.0.0/16
+  Spoke VNet: 10.1.0.0/16
+
+  Hub VNet  <---------->  Spoke VNet
+              Peering
+
+Important Peering Settings:
+1. Allow virtual network access
+   - Allows resources in the two peered VNets to communicate.
+
+2. Allow forwarded traffic
+   - Allows traffic forwarded through a network appliance or gateway
+     in one VNet to reach the other VNet.
+   - Important when Azure Firewall forwards traffic between networks.
+   - Enable the required setting on the relevant peering directions.
+
+3. Allow gateway transit
+   - Configured on the Hub-side peering.
+   - Allows the Hub VNet's VPN or ExpressRoute Gateway to be shared
+     with connected Spoke VNets.
+
+4. Use remote gateways
+   - Configured on the Spoke-side peering.
+   - Allows the Spoke VNet to use the Hub VNet's remote Gateway.
+
+Important:
+- Peering is created in both directions.
+- Both peering links should show Connected.
+- VNet Peering alone does not create UDRs.
+- VNet Peering alone does not force traffic through Azure Firewall.
+- Forwarded traffic settings do not create routing rules automatically.
+
+INTERVIEW QUESTION:
+Q. Is VNet Peering transitive?
+
+Answer:
+No. VNet Peering is non-transitive. If Hub is peered with Spoke 1
+and Spoke 2, the two Spokes cannot automatically communicate
+through the Hub. We need additional routing or direct peering.
+
+4. HUB-TO-SPOKE TRAFFIC FLOW
+-----------------------------
+Scenario:
+A VM in the Hub VNet needs to communicate with a VM in a Spoke VNet.
+
+Example:
+  Hub VM:   10.0.3.10
+  Spoke VM: 10.1.1.10
+
+Traffic flow:
+  Hub VM (10.0.3.10)
+       |
+       | Destination: 10.1.1.10
+       |
+       v
+  Hub-to-Spoke VNet Peering
+       |
+       v
+  Spoke VM (10.1.1.10)
+
+- VNet Peering provides connectivity between the two VNets.
+- Azure uses the peering route to reach the Spoke address space.
+- NSG rules must allow the required traffic.
+- The destination VM must also allow the connection through its
+  operating system firewall.
+
+What if traffic must pass through Azure Firewall?
+- Configure a UDR on the Hub workload subnet.
+- Add a route for the Spoke address prefix.
+- Set next hop type to Virtual Appliance.
+- Set next hop address to Azure Firewall's Private IP.
+- Configure a Firewall Network Rule to allow the traffic.
+
+Example UDR:
+  Address Prefix: 10.1.0.0/16
+  Next Hop Type:  Virtual Appliance
+  Next Hop IP:    10.0.1.4
+
+IMPORTANT:
+A default route alone might not send Hub-to-Spoke traffic through
+the Firewall because the more specific peering route can take
+precedence. Use an appropriate specific route when inspection
+is required.
+
+5. SPOKE-TO-HUB TRAFFIC FLOW
+-----------------------------
+Scenario:
+A VM in a Spoke VNet needs to access a shared service in the Hub.
+
+Example:
+  Spoke VM: 10.1.1.10
+  Hub VM:   10.0.3.10
+
+Direct traffic flow:
+  Spoke VM (10.1.1.10)
+       |
+       | Destination: 10.0.3.10
+       |
+       v
+  Spoke-to-Hub VNet Peering
+       |
+       v
+  Hub VM (10.0.3.10)
+
+If traffic must pass through Azure Firewall:
+- Configure a UDR on the Spoke workload subnet.
+- Add the Hub workload subnet prefix as the destination.
+- Set next hop type to Virtual Appliance.
+- Set next hop address to Firewall Private IP.
+- Create a Firewall Network Rule to allow the connection.
+
+Example:
+  Spoke Subnet Route Table:
+
+  Address Prefix: 10.0.3.0/24
+  Next Hop Type:  Virtual Appliance
+  Next Hop IP:    10.0.1.4
+
+IMPORTANT:
+- Do not blindly route the entire Hub VNet address space through
+  the Firewall.
+- The Firewall must be able to reach the destination.
+- Return traffic must follow a valid route.
+- Incorrect routing can cause asymmetric traffic and connection drops.
+
+6. SPOKE-TO-SPOKE TRAFFIC FLOW
+-------------------------------
+Scenario:
+A VM in Spoke 1 needs to communicate with a VM in Spoke 2.
+
+Example:
+  Spoke 1 VM: 10.1.1.10
+  Spoke 2 VM: 10.2.1.10
+
+PROBLEM:
+- Spoke 1 is peered with Hub.
+- Spoke 2 is peered with Hub.
+- But VNet Peering is non-transitive.
+- Therefore, Spoke 1 cannot automatically reach Spoke 2 through Hub.
+
+SOLUTION: ROUTE TRAFFIC THROUGH AZURE FIREWALL
+
+Required configuration:
+- Spoke 1 and Hub must be peered.
+- Spoke 2 and Hub must be peered.
+- Forwarded traffic must be allowed on the relevant peerings.
+- UDR must be configured on Spoke 1 workload subnet.
+- UDR must also be configured on Spoke 2 workload subnet
+  for the return direction.
+- Firewall Network Rules must allow the required communication.
+
+Traffic flow:
+  Spoke 1 VM
+  10.1.1.10
+       |
+       | UDR: 10.2.0.0/16
+       | Next Hop: Firewall Private IP
+       |
+       v
+  HUB VNET
+       |
+  Azure Firewall
+       |
+       | Inspects traffic
+       | Allows or Denies
+       |
+       v
+  HUB-to-SPOKE 2 PEERING
+       |
+       v
+  Spoke 2 VM
+  10.2.1.10
+
+Return traffic:
+  Spoke 2 VM
+       |
+       | UDR: 10.1.0.0/16
+       |
+       v
+  Azure Firewall
+       |
+       v
+  Spoke 1 VM
+
+IMPORTANT ROUTING POINT:
+- A default route (0.0.0.0/0) does not necessarily force traffic
+  between directly peered VNets through Azure Firewall.
+- Peering routes are more specific than the default route.
+- For inspection, configure explicit UDRs for the destination
+  Spoke address prefixes on the relevant workload subnets.
+- Check both forward and return routes.
+
+Alternative:
+- Directly peer Spoke 1 and Spoke 2.
+- This provides direct connectivity without routing through Hub Firewall.
+- Use this only when direct communication is intended and acceptable
+  from a security and network-design perspective.
+
+7. INTERNET TRAFFIC THROUGH AZURE FIREWALL
+-------------------------------------------
+Scenario:
+A VM in a Spoke VNet needs to access the internet, but the company
+wants all outbound traffic inspected by Azure Firewall.
+
+Required configuration:
+- Hub and Spoke VNet Peering.
+- Azure Firewall deployed in Hub.
+- UDR associated with the Spoke workload subnet.
+- Firewall Application or Network Rules.
+- Correct DNS configuration when using FQDN-based rules.
+
+UDR Configuration:
+
+  Address Prefix: 0.0.0.0/0
+  Next Hop Type:  Virtual Appliance
+  Next Hop IP:    Firewall Private IP
+
+Traffic flow:
+  Spoke VM
+       |
+       | Internet destination
+       |
+       v
+  UDR: 0.0.0.0/0
+       |
+       v
+  Azure Firewall
+       |
+       | Checks Firewall Rules
+       |
+       | If allowed
+       v
+  Internet
+
+What happens at Azure Firewall?
+- Firewall receives the outbound traffic.
+- It checks the configured Network or Application Rules.
+- If the traffic is allowed, Firewall forwards it.
+- Firewall generally performs SNAT for outbound internet traffic.
+- The response traffic returns through the Firewall to the VM.
+
+Why do we use this?
+- Control which internet destinations workloads can access.
+- Block unwanted outbound connections.
+- Inspect traffic centrally.
+- Maintain centralized network security policies.
+
+IMPORTANT:
+- A UDR only decides where traffic should go.
+- It does not allow or deny traffic.
+- Firewall Rules decide whether traffic is allowed.
+- NSG rules can also block the connection.
+- The Firewall needs working outbound internet connectivity.
+
+8. ON-PREMISES-TO-AZURE TRAFFIC THROUGH FIREWALL
+------------------------------------------------
+Scenario:
+A company has an on-premises network connected to Azure through
+a VPN Gateway or ExpressRoute Gateway.
+
+The company wants on-premises traffic to reach Azure workloads
+through Azure Firewall.
+
+Required components:
+- Hub VNet.
+- Spoke VNet.
+- Azure Firewall.
+- VPN Gateway or ExpressRoute Gateway.
+- Hub-to-Spoke VNet Peering.
+- Gateway transit configuration where required.
+- Correct UDRs and Firewall Rules.
+
+Example:
+  On-Premises Network: 192.168.0.0/16
+  Hub VNet:            10.0.0.0/16
+  Spoke VNet:          10.1.0.0/16
+
+Traffic flow:
+  On-Premises Network
+       |
+       | VPN / ExpressRoute
+       |
+       v
+  Hub Gateway
+       |
+       | Route to Firewall
+       |
+       v
+  Azure Firewall
+       |
+       | Inspects traffic
+       |
+       v
+  Hub-to-Spoke Peering
+       |
+       v
+  Spoke VM
+
+Important routing requirements:
+- The Spoke must know how to reach the on-premises address prefix.
+- The Spoke UDR must direct the required traffic to Firewall.
+- The Hub Gateway subnet needs appropriate routes to send traffic
+  destined for Spokes through Firewall.
+- Return traffic must also follow the correct path.
+- Gateway route propagation and UDR priorities must be checked.
+
+Important:
+- Azure Firewall needs direct internet connectivity.
+- Do not blindly apply UDRs to GatewaySubnet.
+- Incorrect routes on GatewaySubnet can affect VPN or ExpressRoute
+  Gateway operation.
+- Follow Microsoft's supported hybrid routing design.
+
+9. GATEWAY TRANSIT AND FIREWALL INTEGRATION BASICS
+--------------------------------------------------
+What is Gateway Transit?
+- Gateway Transit allows Spoke VNets to use a VPN Gateway or
+  ExpressRoute Gateway deployed in the Hub VNet.
+- We don't need to deploy a separate Gateway in every Spoke.
+- It is configured through VNet Peering settings.
+
+Why do we need it?
+- To provide on-premises connectivity to multiple Spokes.
+- To centralize VPN or ExpressRoute connectivity.
+- To reduce duplicate Gateway deployments.
+- To simplify hybrid network management.
+
+Two important settings:
+
+A. Allow Gateway Transit
+- Enabled on the Hub-side peering.
+- Allows the Hub Gateway to be shared with the Spoke.
+
+B. Use Remote Gateways
+- Enabled on the Spoke-side peering.
+- Allows the Spoke to use the Hub's Gateway.
+
+Simple example:
+  On-Premises
+       |
+       v
+  Hub VPN Gateway
+       |
+       | Gateway Transit
+       |
+       +---------- Spoke 1
+       |
+       +---------- Spoke 2
+       |
+       +---------- Spoke 3
+
+Gateway Transit vs Azure Firewall:
+- Gateway Transit provides connectivity to on-premises networks.
+- Azure Firewall inspects and filters traffic.
+- They perform different jobs.
+- Both can be deployed together in the Hub VNet.
+
+IMPORTANT:
+- Gateway Transit does not automatically force traffic through
+  Azure Firewall.
+- Additional routing is required if Firewall inspection is needed.
+- A Spoke that uses a remote Gateway cannot also have its own
+  Gateway configured for that peering arrangement.
+- Allow forwarded traffic must also be configured where required.
+
+10. COMMON NETWORK INTEGRATION ISSUES AND TROUBLESHOOTING
+----------------------------------------------------------
+ISSUE 1: Spoke VM cannot communicate with Hub VM.
+- Check whether VNet Peering status is Connected on both sides.
+- Check whether virtual network access is enabled.
+- Check NSG rules on source and destination subnets/NICs.
+- Check operating system firewall.
+- Check effective routes on the VM NIC.
+
+ISSUE 2: Spoke 1 cannot communicate with Spoke 2.
+- Remember that VNet Peering is non-transitive.
+- Check whether both Spokes are peered with Hub.
+- Check UDRs for the destination Spoke prefixes.
+- Check Allow forwarded traffic settings.
+- Check Firewall Network Rules.
+- Verify return routing.
+
+ISSUE 3: Spoke traffic is bypassing Azure Firewall.
+- Check whether the correct UDR is associated with the subnet.
+- Check the route destination prefix.
+- Check next hop type: Virtual Appliance.
+- Check next hop IP: Firewall Private IP.
+- Check effective routes to identify which route is selected.
+
+ISSUE 4: Internet access is not working from Spoke VM.
+- Check whether 0.0.0.0/0 points to Firewall Private IP.
+- Check Firewall Network/Application Rules.
+- Check DNS resolution.
+- Check NSG rules.
+- Check Firewall health and logs.
+- Check whether Firewall has direct internet connectivity.
+
+ISSUE 5: On-premises cannot reach Spoke VM.
+- Check VPN or ExpressRoute connection status.
+- Check Gateway Transit and Use Remote Gateways settings.
+- Check routes on the GatewaySubnet.
+- Check Spoke UDRs.
+- Check Firewall rules.
+- Check on-premises routing and firewall rules.
+
+ISSUE 6: Traffic reaches destination but response does not return.
+- Check return route from destination to source.
+- Check whether both directions pass through the expected Firewall.
+- Check for asymmetric routing.
+- Check UDRs and effective routes.
+- Check whether NSG rules allow the return flow.
+
+ISSUE 7: Peering is Connected but traffic still fails.
+- Peering only provides network connectivity.
+- It does not override NSGs or Firewall Rules.
+- Check source and destination IPs and ports.
+- Check effective routes.
+- Check Firewall logs for denied traffic.
+
+ISSUE 8: Gateway Transit is not working.
+- Check Allow Gateway Transit on Hub peering.
+- Check Use Remote Gateways on Spoke peering.
+- Check Allow Forwarded Traffic where required.
+- Confirm that the Hub Gateway is deployed and operational.
+- Check whether the Spoke already has its own Gateway.
+
+============================================================
+INTERVIEW QUICK REVISION
+============================================================
+Q1. What is Hub and Spoke architecture?
+    A central Hub VNet connects multiple isolated workload Spoke VNets.
+
+Q2. Why do we deploy Azure Firewall in Hub?
+    To centrally inspect and control traffic from multiple Spokes.
+
+Q3. Is VNet Peering transitive?
+    No. Spoke-to-Spoke communication needs additional routing
+    or direct peering.
+
+Q4. Does VNet Peering automatically route traffic through Firewall?
+    No. We need UDRs to direct selected traffic through Firewall.
+
+Q5. What is the purpose of Allow Forwarded Traffic?
+    It allows forwarded traffic to pass through VNet Peering.
+
+Q6. How do you route Spoke-to-Spoke traffic through Firewall?
+    Configure UDRs for the destination Spoke prefixes and use
+    Firewall Private IP as the next hop.
+
+Q7. Why do we need UDRs in both Spokes?
+    To route traffic through Firewall in both directions and
+    maintain the correct return path.
+
+Q8. What is Gateway Transit?
+    It allows Spokes to use the VPN or ExpressRoute Gateway
+    deployed in the Hub.
+
+Q9. What is the difference between Allow Gateway Transit
+    and Use Remote Gateways?
+    Allow Gateway Transit is configured on Hub peering.
+    Use Remote Gateways is configured on Spoke peering.
+
+Q10. How do you route internet traffic through Azure Firewall?
+     Associate a UDR with the Spoke subnet:
+     0.0.0.0/0 → Virtual Appliance → Firewall Private IP.
+
+Q11. Does Gateway Transit automatically send traffic through Firewall?
+     No. Gateway Transit provides Gateway connectivity.
+     Additional routing is needed for Firewall inspection.
+
+Q12. What is asymmetric routing?
+     It means forward and return traffic follow different network
+     paths. It can cause connection failures when traffic is
+     expected to pass through a stateful Firewall.
+
+Q13. What will you check if Spoke-to-Spoke traffic is failing?
+     Peering status, forwarded traffic settings, UDRs, Firewall
+     Rules, NSGs and return routing.
+
+Q14. What is the difference between direct peering and Firewall routing?
+     Direct peering allows traffic to travel directly between Spokes.
+     Firewall routing sends traffic through the central Firewall
+     for inspection and filtering.
+
+============================================================
+END OF SECTION 3
+============================================================

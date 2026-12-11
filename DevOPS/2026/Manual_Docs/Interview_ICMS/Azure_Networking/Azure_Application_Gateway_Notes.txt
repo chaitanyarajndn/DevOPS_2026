@@ -1,0 +1,822 @@
+```text
+============================================================
+AZURE APPLICATION GATEWAY – COMPLETE NOTES
+============================================================
+
+01. WHAT IS APPLICATION GATEWAY?
+------------------------------------------------------------
+- Azure Application Gateway is a Layer 7 (Application Layer)
+  load balancer used to distribute incoming web traffic
+  across multiple backend servers.
+- It works with HTTP/HTTPS traffic and makes routing decisions
+  using URL paths, hostnames and HTTP request information.
+
+EXAMPLE:
+  www.example.com/images  -> Image Backend Pool
+  www.example.com/api     -> API Backend Pool
+  www.example.com/videos  -> Video Backend Pool
+
+PURPOSE:
+- Distributes incoming web traffic across backend servers.
+- Provides SSL/TLS termination, URL-based routing,
+  multiple-site hosting and Web Application Firewall (WAF).
+- Helps improve application availability and security.
+
+OSI LAYER:
+  Layer 7 -> Application Layer.
+
+IMPORTANT:
+- Application Gateway is regional and deployed inside
+  an Azure Virtual Network.
+- Current generation: Standard_v2 and WAF_v2.
+- Application Gateway v1 was retired on April 28, 2026.
+
+
+============================================================
+02. APPLICATION GATEWAY – MAIN COMPONENTS
+============================================================
+
+1. FRONTEND IP
+   - IP address through which clients access Application Gateway.
+   - Can be Public IP, Private IP or both.
+   - Public IP is used for internet-facing applications.
+   - Private IP is used for internal applications.
+
+2. LISTENER
+   - Listens for incoming client requests on a specific
+     frontend IP, port, protocol and hostname.
+   - Example: HTTPS listener on port 443.
+   - Types: Basic Listener and Multi-site Listener.
+
+3. ROUTING RULE
+   - Connects the listener with the backend pool and
+     backend settings.
+   - Decides where incoming requests should be forwarded.
+   - Types: Basic, Path-based and other supported rule types.
+
+4. BACKEND POOL
+   - Contains the actual backend servers that handle requests.
+   - Can contain VM, VM Scale Set, NIC, IP address, FQDN
+     or supported application services.
+
+5. BACKEND SETTINGS (HTTP SETTINGS)
+   - Defines how Application Gateway communicates with
+     backend servers.
+   - Configures backend port, protocol, timeout,
+     cookie-based affinity and connection draining.
+   - Example: HTTP on port 80 or HTTPS on port 443.
+
+6. HEALTH PROBE
+   - Monitors whether backend servers are healthy.
+   - Checks backend availability using HTTP/HTTPS requests.
+   - Unhealthy servers stop receiving new traffic until
+     they become healthy again.
+
+7. SSL/TLS CERTIFICATE
+   - Used by HTTPS listeners to establish secure connections
+     between clients and Application Gateway.
+   - Can be integrated with Azure Key Vault in v2.
+
+8. WAF POLICY
+   - Applies web application security rules.
+   - Protects applications against common web attacks.
+   - Available with WAF-capable SKU/configuration.
+
+
+============================================================
+03. HOW APPLICATION GATEWAY WORKS – TRAFFIC FLOW
+============================================================
+
+EXAMPLE:
+  User accesses https://www.example.com
+
+  USER / BROWSER
+       |
+       | HTTPS Request (Port 443)
+       v
+  DNS RESOLUTION
+       |
+       | Resolves domain to Application Gateway Public IP
+       v
+  APPLICATION GATEWAY FRONTEND IP
+       |
+       v
+  HTTPS LISTENER
+       |
+       | Checks frontend IP, port, protocol and hostname
+       v
+  WAF POLICY (IF CONFIGURED)
+       |
+       | Inspects request and blocks malicious traffic
+       v
+  ROUTING RULE
+       |
+       | Determines which backend pool to use
+       v
+  BACKEND SETTINGS
+       |
+       | Defines backend port and HTTP/HTTPS protocol
+       v
+  HEALTH PROBE
+       |
+       | Identifies healthy backend servers
+       v
+  BACKEND POOL
+       |
+       | Forwards request to a healthy server
+       v
+  BACKEND VM / VMSS / APP SERVICE
+       |
+       v
+  APPLICATION PROCESSES REQUEST
+       |
+       v
+  RESPONSE RETURNS THROUGH APPLICATION GATEWAY
+       |
+       v
+  USER RECEIVES RESPONSE
+
+IMPORTANT:
+- Application Gateway acts as a reverse proxy.
+- The client connects to Application Gateway, not directly
+  to the backend server.
+- Application Gateway establishes a separate connection
+  to the selected backend.
+
+
+============================================================
+04. FRONTEND IP – PUBLIC VS PRIVATE
+============================================================
+
+PUBLIC FRONTEND IP:
+- Used when users access the application over the internet.
+- DNS resolves the application domain to the public IP.
+- Application Gateway receives internet-facing requests.
+
+PRIVATE FRONTEND IP:
+- Used for internal applications accessible through
+  a connected Virtual Network or private network.
+- Commonly used for internal corporate applications.
+- Does not require an internet-facing public frontend.
+
+EXAMPLE:
+  Internet User -> Public IP -> Application Gateway -> Backend
+
+  Internal User -> Private IP -> Application Gateway -> Backend
+
+
+============================================================
+05. LISTENER – BASIC VS MULTI-SITE
+============================================================
+
+BASIC LISTENER:
+- Listens for requests for a single website.
+- Uses configured frontend IP, port and protocol.
+
+EXAMPLE:
+  www.example.com -> Listener 1 -> Backend Pool 1
+
+MULTI-SITE LISTENER:
+- Hosts multiple websites using the same Application Gateway.
+- Identifies the requested website using its hostname.
+
+EXAMPLE:
+  www.company.com  -> Backend Pool 1
+  api.company.com  -> Backend Pool 2
+  admin.company.com -> Backend Pool 3
+
+COMMON LISTENER CONFIGURATION:
+  Frontend IP   -> Public / Private
+  Protocol      -> HTTP / HTTPS
+  Port          -> 80 / 443
+  Hostname      -> www.example.com
+  Certificate   -> Required for HTTPS listener
+
+
+============================================================
+06. REQUEST ROUTING RULES
+============================================================
+
+BASIC ROUTING:
+- Routes incoming requests from a listener to a specific
+  backend pool using associated backend settings.
+
+EXAMPLE:
+  www.company.com -> Backend Pool 1
+
+PATH-BASED ROUTING:
+- Routes requests to different backend pools depending
+  on the URL path.
+
+EXAMPLE:
+  www.company.com/images/* -> Image Backend Pool
+  www.company.com/api/*    -> API Backend Pool
+  www.company.com/videos/* -> Video Backend Pool
+
+REDIRECTION:
+- Redirects HTTP traffic to HTTPS.
+- Can also redirect requests to another URL or port.
+
+RULE PRIORITY:
+- Determines the order in which routing rules are evaluated.
+- Lower number means higher priority.
+- Example: Priority 100 is evaluated before priority 200.
+
+
+============================================================
+07. BACKEND POOL
+============================================================
+
+- Backend pool contains the actual servers that process
+  application requests.
+- Application Gateway distributes incoming requests
+  across healthy backend servers.
+
+SUPPORTED BACKEND TARGETS:
+  1. Virtual Machine (VM)
+  2. Virtual Machine Scale Set (VMSS)
+  3. Network Interface Card (NIC)
+  4. Private IP Address
+  5. Public IP Address
+  6. Fully Qualified Domain Name (FQDN)
+  7. Supported application services such as Azure App Service
+
+EXAMPLE:
+  Backend Pool: web-backend-pool
+
+  VM-01 -> 10.0.2.4
+  VM-02 -> 10.0.2.5
+  VM-03 -> 10.0.2.6
+
+IMPORTANT:
+- Backend servers can be in another VNet or on-premises
+  if network connectivity and routing are configured.
+- For private IP backends in another VNet, VNet Peering
+  or VPN connectivity may be required.
+
+
+============================================================
+08. BACKEND SETTINGS (HTTP SETTINGS)
+============================================================
+
+- Defines how Application Gateway communicates with
+  backend servers.
+- Specifies the backend protocol, port and connection behaviour.
+
+IMPORTANT CONFIGURATION:
+
+  Backend Protocol:
+    HTTP  -> Unencrypted communication to backend.
+    HTTPS -> Encrypted communication to backend.
+
+  Backend Port:
+    80  -> Common HTTP port.
+    443 -> Common HTTPS port.
+
+  Request Timeout:
+    Maximum time Application Gateway waits for
+    a backend response.
+
+  Cookie-Based Affinity:
+    Helps route requests from the same client to the
+    same backend server using an affinity cookie.
+
+  Connection Draining:
+    Allows existing connections to complete when a backend
+    server is removed from the pool.
+
+EXAMPLE:
+  Backend Pool     -> web-backend-pool
+  Backend Protocol -> HTTP
+  Backend Port     -> 80
+  Timeout          -> 30 seconds
+
+
+============================================================
+09. HEALTH PROBE
+============================================================
+
+- Health Probe checks whether backend servers are available
+  and responding properly.
+- Application Gateway sends periodic requests to backend
+  servers to determine their health.
+
+DEFAULT PROBE:
+- Uses default probe configuration based on backend settings.
+
+CUSTOM PROBE:
+- Allows us to configure our own health-check conditions.
+
+CUSTOM PROBE CONFIGURATION:
+  Protocol       -> HTTP / HTTPS
+  Hostname       -> Backend hostname
+  Port           -> Backend port
+  Path           -> /health
+  Interval       -> Time between health checks
+  Timeout        -> Maximum time to wait
+  Unhealthy      -> Number of failures before marking unhealthy
+  Status Codes   -> Expected successful response codes
+
+EXAMPLE:
+  Backend: 10.0.2.4
+  Path: /health
+  Protocol: HTTP
+  Port: 80
+
+WHAT HAPPENS?
+
+  Probe succeeds -> Backend marked Healthy.
+  Probe fails    -> Backend can be marked Unhealthy.
+  Unhealthy      -> New traffic is not sent to that backend.
+  Probe recovers -> Backend becomes Healthy again.
+
+IMPORTANT:
+- Custom probes should be associated with backend settings.
+- Check Backend Health in the Azure Portal when troubleshooting.
+
+
+============================================================
+10. SSL/TLS TERMINATION VS END-TO-END TLS
+============================================================
+
+SSL/TLS TERMINATION:
+- Client establishes an HTTPS connection with Application Gateway.
+- Application Gateway decrypts incoming traffic.
+- Traffic from Gateway to backend can use HTTP.
+
+FLOW:
+  Client --HTTPS--> Application Gateway --HTTP--> Backend
+
+PURPOSE:
+- Offloads encryption/decryption work from backend servers.
+- Backend communication is unencrypted in this configuration.
+
+END-TO-END TLS:
+- Client connects to Application Gateway using HTTPS.
+- Application Gateway decrypts the incoming request.
+- Gateway establishes another HTTPS connection to backend.
+- Traffic remains encrypted between Gateway and backend.
+
+FLOW:
+  Client --HTTPS--> Application Gateway --HTTPS--> Backend
+
+IMPORTANT:
+- HTTPS listener requires a valid TLS certificate.
+- For HTTPS backend communication, backend certificate
+  validation and hostname configuration must be correct.
+- Application Gateway v2 supports Azure Key Vault integration
+  for listener certificates.
+
+
+============================================================
+11. WAF – WEB APPLICATION FIREWALL
+============================================================
+
+- WAF is a security feature that protects web applications
+  from common web-based attacks.
+- It is available through Application Gateway WAF SKU/policies.
+
+PROTECTS AGAINST:
+  1. SQL Injection
+  2. Cross-Site Scripting (XSS)
+  3. Common HTTP request attacks
+  4. Other threats covered by configured OWASP rules
+
+WAF MODES:
+
+  Detection Mode:
+  - Detects and logs suspicious requests.
+  - Does not block requests based on WAF rules.
+
+  Prevention Mode:
+  - Detects and blocks requests that match blocking rules.
+
+WAF POLICY:
+- Contains managed rules, custom rules and policy settings.
+- Can be associated with Application Gateway or supported
+  listener/routing-rule scopes.
+
+EXAMPLE:
+  Internet User
+       |
+       v
+  Application Gateway + WAF
+       |
+       | Malicious request -> Block
+       |
+       | Legitimate request -> Allow
+       v
+  Backend Application
+
+IMPORTANT:
+- Standard_v2 -> Standard Application Gateway features.
+- WAF_v2      -> Application Gateway with WAF capabilities.
+
+
+============================================================
+12. APPLICATION GATEWAY SUBNET – IMPORTANT
+============================================================
+
+- Application Gateway must be deployed inside a dedicated
+  subnet of an Azure Virtual Network.
+- This subnet is reserved for Application Gateway resources.
+- Do not deploy VMs, private endpoints or unrelated resources
+  in this subnet.
+
+EXAMPLE:
+  VNet: 10.0.0.0/16
+  |
+  |-- Subnet-AppGateway: 10.0.1.0/24
+  |
+  |-- Subnet-Web:        10.0.2.0/24
+  |
+  |-- Subnet-Database:   10.0.3.0/24
+
+SUBNET SIZE:
+- Microsoft recommends /24 for Application Gateway v2.
+- Provides sufficient IP address capacity for autoscaling
+  and maintenance operations.
+- Each Application Gateway instance requires a private IP.
+- Azure also reserves 5 IP addresses in every subnet.
+
+NETWORK SECURITY GROUP (NSG):
+- Allow inbound client traffic on configured listener ports.
+  Example: TCP 80 and TCP 443.
+- For standard v2 deployments, allow required GatewayManager
+  infrastructure traffic on TCP ports 65200-65535.
+- Do not block required Azure platform health/management traffic.
+- Check current Microsoft requirements before applying NSG rules.
+
+IMPORTANT:
+- Avoid attaching an inappropriate UDR to the Application
+  Gateway subnet.
+- Forced tunnelling through an NVA/VPN/Firewall using
+  0.0.0.0/0 is not supported for standard v2 deployments.
+- Incorrect routing can cause asymmetric traffic and
+  backend health problems.
+
+
+============================================================
+13. APPLICATION GATEWAY – SKU AND FEATURES
+============================================================
+
+STANDARD_V2:
+- Standard application delivery and Layer 7 load balancing.
+- Supports autoscaling and zone redundancy.
+- Supports TLS termination and end-to-end TLS.
+- Supports URL-based routing and multiple-site hosting.
+
+WAF_V2:
+- Includes Standard_v2 capabilities.
+- Adds Web Application Firewall protection.
+- Supports managed and custom WAF rules.
+
+IMPORTANT:
+- Use Standard_v2 when WAF protection is not required
+  at the Application Gateway.
+- Use WAF_v2 when web application protection is required.
+- Application Gateway v1 (Standard/WAF) retired on
+  April 28, 2026.
+
+
+============================================================
+14. AUTOSCALING AND HIGH AVAILABILITY
+============================================================
+
+AUTOSCALING:
+- Application Gateway v2 can automatically scale instances
+  based on incoming traffic and workload requirements.
+- Minimum and maximum instance capacity can be configured.
+
+ZONE REDUNDANCY:
+- Distributes Application Gateway instances across
+  Availability Zones in supported regions.
+- Helps maintain availability if a zone experiences failure.
+
+STATIC VIP:
+- v2 supports a static frontend virtual IP address.
+
+IMPORTANT:
+- Autoscaling requires sufficient IP addresses in the
+  dedicated Application Gateway subnet.
+- Autoscaling does not replace proper backend application
+  high availability.
+
+
+============================================================
+15. APPLICATION GATEWAY – AZURE PORTAL CONFIGURATION
+============================================================
+
+STEP 1: CREATE APPLICATION GATEWAY
+
+Azure Portal -> Application Gateways -> Create
+
+BASICS TAB:
+  Subscription       -> Select subscription.
+  Resource Group     -> Select/create resource group.
+  Name               -> appgw-prod
+  Region             -> Select Azure region.
+  Tier               -> Standard_v2 / WAF_v2
+  Virtual Network    -> Select VNet.
+  Subnet             -> Select dedicated App Gateway subnet.
+
+STEP 2: FRONTENDS
+  Frontend IP Type   -> Public / Private / Both
+  Public IP          -> Select/create Public IP.
+  Private IP         -> Configure if required.
+
+STEP 3: BACKENDS
+  Backend Pool Name  -> web-backend-pool
+  Target Type        -> VM / VMSS / IP / FQDN / App Service
+  Backend Targets    -> Add backend servers.
+
+STEP 4: CONFIGURATION / ROUTING RULE
+  Rule Name          -> web-routing-rule
+  Priority           -> 100
+  Listener Name      -> web-listener
+  Frontend IP        -> Public / Private
+  Protocol           -> HTTP / HTTPS
+  Port               -> 80 / 443
+  Hostname           -> www.example.com (if required)
+  Certificate       -> Select for HTTPS listener.
+  Backend Pool       -> web-backend-pool
+  Backend Settings   -> Configure port and protocol.
+
+STEP 5: TAGS
+  Add required resource tags.
+
+STEP 6: REVIEW + CREATE
+  Validate configuration and create Application Gateway.
+
+STEP 7: POST-DEPLOYMENT CONFIGURATION
+  - Configure DNS to point the application domain to
+    Application Gateway frontend IP.
+  - Verify listener and routing rule.
+  - Verify backend health.
+  - Test application using domain name.
+  - Configure WAF policy and diagnostics if required.
+
+IMPORTANT:
+- Application Gateway deployment takes several minutes.
+- A successful deployment does not guarantee that
+  backend servers are healthy or reachable.
+
+
+============================================================
+16. APPLICATION GATEWAY VS AZURE LOAD BALANCER
+============================================================
+
+APPLICATION GATEWAY:
+- Layer 7 load balancer for web/application traffic.
+- Works with HTTP/HTTPS and supports URL-based routing.
+- Supports TLS termination, WAF and cookie-based affinity.
+- Understands HTTP request information.
+
+AZURE LOAD BALANCER:
+- Layer 4 load balancer.
+- Works with TCP and UDP traffic.
+- Routes traffic using IP address, port and protocol.
+- Does not provide HTTP URL-based routing or WAF.
+
+EXAMPLE:
+- Website/API traffic with URL-based routing -> Application Gateway.
+- TCP/UDP traffic distribution -> Azure Load Balancer.
+
+
+============================================================
+17. APPLICATION GATEWAY VS AZURE FRONT DOOR
+============================================================
+
+APPLICATION GATEWAY:
+- Regional Layer 7 application delivery service.
+- Deployed inside a VNet.
+- Commonly used for regional application traffic management.
+- Supports private/internal application traffic.
+
+AZURE FRONT DOOR:
+- Global Layer 7 application delivery service.
+- Routes users to suitable application backends across regions.
+- Provides global routing, acceleration and failover.
+- Can be used in front of Application Gateway.
+
+EXAMPLE:
+  Global Users
+       |
+       v
+  Azure Front Door
+       |
+       | Selects suitable region
+       v
+  Regional Application Gateway
+       |
+       v
+  Backend Application
+
+
+============================================================
+18. TROUBLESHOOTING – COMMON SCENARIOS
+============================================================
+
+PROBLEM 1: APPLICATION NOT ACCESSIBLE
+CHECK:
+- Public frontend IP configuration.
+- DNS record points to correct frontend IP.
+- Listener is configured correctly.
+- NSG allows the listener port (80/443).
+- Routing rule is associated with the listener.
+
+PROBLEM 2: BACKEND HEALTH SHOWS UNHEALTHY
+CHECK:
+- Backend server is running.
+- Backend IP/FQDN is correct.
+- Backend port and protocol are correct.
+- Application is responding on the configured port.
+- Health probe path and hostname are correct.
+- NSG and firewall allow traffic from Application Gateway.
+- HTTPS certificate validation is correct, if applicable.
+
+PROBLEM 3: HTTP 502 BAD GATEWAY
+POSSIBLE CAUSES:
+- Backend server is unavailable.
+- Backend health probe is failing.
+- Incorrect backend port or protocol.
+- Backend application is not responding.
+- Backend TLS certificate or hostname validation issue.
+- Network connectivity or firewall restrictions.
+
+PROBLEM 4: HTTP 504 GATEWAY TIMEOUT
+POSSIBLE CAUSES:
+- Backend application takes too long to respond.
+- Backend server is overloaded.
+- Network connectivity is slow or interrupted.
+- Backend request timeout is too low.
+
+PROBLEM 5: HTTPS NOT WORKING
+CHECK:
+- HTTPS listener is configured on port 443.
+- Correct certificate is attached.
+- Certificate is valid and not expired.
+- DNS resolves to the correct frontend IP.
+- Backend HTTPS settings are correct if end-to-end TLS is used.
+
+PROBLEM 6: ONE BACKEND SERVER NOT RECEIVING TRAFFIC
+CHECK:
+- Backend health status.
+- Health probe response.
+- Backend pool membership.
+- Routing rule and backend settings association.
+
+
+============================================================
+19. MONITORING AND DIAGNOSTICS
+============================================================
+
+AZURE MONITOR:
+- Used to monitor Application Gateway metrics and health.
+
+IMPORTANT METRICS:
+  1. Healthy Host Count
+     -> Number of healthy backend instances.
+
+  2. Unhealthy Host Count
+     -> Number of unhealthy backend instances.
+
+  3. Total Requests
+     -> Total requests processed by Application Gateway.
+
+  4. Failed Requests
+     -> Requests that failed at Application Gateway.
+
+  5. Response Status
+     -> HTTP response status distribution.
+
+  6. Backend Response Status
+     -> HTTP responses received from backend servers.
+
+  7. Current Capacity Units
+     -> Current Application Gateway capacity consumption.
+
+DIAGNOSTIC LOGS:
+- Access Log     -> Incoming requests and response information.
+- Performance Log -> Performance information (availability depends
+                     on SKU; v2 uses Azure Monitor metrics).
+- Firewall Log  -> WAF security events and blocked requests.
+
+IMPORTANT:
+- Enable Diagnostic Settings to send supported logs to
+  Log Analytics Workspace or other supported destinations.
+- Use Backend Health for quick backend troubleshooting.
+- Use Access Logs and WAF Logs for request/security investigation.
+
+
+============================================================
+20. INTERVIEW QUESTIONS – QUICK REVISION
+============================================================
+
+Q1. What is Application Gateway?
+- It is an Azure Layer 7 load balancer used to distribute
+  HTTP/HTTPS traffic across backend servers.
+
+Q2. What is the difference between Application Gateway
+    and Load Balancer?
+- Application Gateway works at Layer 7 and supports
+  URL-based routing and WAF.
+- Load Balancer works at Layer 4 and supports TCP/UDP traffic.
+
+Q3. What is a listener?
+- A listener accepts incoming requests using frontend IP,
+  port, protocol and hostname configuration.
+
+Q4. What is a backend pool?
+- It contains the backend servers that process incoming
+  application requests.
+
+Q5. What are backend settings?
+- They define how Application Gateway connects to backend
+  servers, including protocol, port and timeout.
+
+Q6. What is a health probe?
+- It periodically checks backend server availability and
+  prevents new traffic from going to unhealthy servers.
+
+Q7. What is path-based routing?
+- It routes requests to different backend pools based
+  on URL paths.
+
+Q8. What is multi-site hosting?
+- It allows multiple websites to use one Application Gateway
+  by identifying requests using hostnames.
+
+Q9. What is SSL/TLS termination?
+- Application Gateway decrypts incoming HTTPS traffic
+  and can forward it to backend using HTTP.
+
+Q10. What is end-to-end TLS?
+- HTTPS is used between the client and gateway and also
+  between the gateway and backend.
+
+Q11. What is WAF?
+- Web Application Firewall protects web applications
+  against common web-based attacks.
+
+Q12. What is the difference between Detection and Prevention?
+- Detection logs suspicious requests without blocking them.
+- Prevention blocks requests that match blocking rules.
+
+Q13. Why does Application Gateway require a dedicated subnet?
+- Azure deploys and manages its gateway instances inside
+  that subnet, so unrelated resources must not be deployed there.
+
+Q14. What is HTTP 502?
+- It indicates that the gateway received an invalid response
+  or could not successfully communicate with its backend.
+
+Q15. What is HTTP 504?
+- It indicates that the gateway did not receive a backend
+  response within the configured timeout.
+
+Q16. What is the difference between Standard_v2 and WAF_v2?
+- Standard_v2 provides application delivery features.
+- WAF_v2 additionally provides Web Application Firewall.
+
+Q17. Can Application Gateway route traffic to another VNet?
+- Yes, provided network connectivity and routing are configured.
+
+Q18. Can Application Gateway route traffic to on-premises servers?
+- Yes, using connectivity such as VPN Gateway or ExpressRoute.
+
+Q19. What is the recommended subnet size for v2?
+- Microsoft recommends a dedicated /24 subnet to provide
+  sufficient IP capacity for autoscaling.
+
+Q20. Does Application Gateway automatically restart
+     an unhealthy backend VM?
+- No. It stops sending new traffic to unhealthy backend servers.
+  VM recovery requires separate monitoring or automation.
+
+
+============================================================
+21. PRACTICAL CHECKLIST – BEFORE GOING LIVE
+============================================================
+
+[ ] Dedicated Application Gateway subnet created.
+[ ] Recommended subnet size (/24 for v2) available.
+[ ] Standard_v2 or WAF_v2 selected as required.
+[ ] Public/Private frontend IP configured.
+[ ] DNS record points to correct frontend IP.
+[ ] Listener configured with correct protocol and port.
+[ ] HTTPS certificate configured if HTTPS is used.
+[ ] Backend pool contains correct targets.
+[ ] Backend settings use correct protocol and port.
+[ ] Health probe configured and associated correctly.
+[ ] Backend Health shows Healthy.
+[ ] NSG and firewall rules allow required traffic.
+[ ] WAF policy configured if required.
+[ ] Autoscaling and zone redundancy reviewed.
+[ ] Diagnostic Settings configured.
+[ ] Application tested using its actual domain name.
+
+============================================================
+END OF NOTES
+============================================================
+```

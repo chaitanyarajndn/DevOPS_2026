@@ -1,0 +1,603 @@
+============================================================
+       POSTGRESQL - PERFORMANCE & DATABASE ADMINISTRATION
+============================================================
+
+1. DATABASE PERFORMANCE MONITORING
+============================================================
+
+Q1. How do you monitor database performance?
+
+Ans:
+I monitor database performance at two levels:
+
+1. Infrastructure Level:
+   - CPU utilization
+   - Memory utilization
+   - Disk utilization
+   - Disk IOPS and latency
+   - Network utilization
+
+2. Database Level:
+   - Active queries
+   - Slow queries
+   - Database connections
+   - Locks and deadlocks
+   - Query execution time
+
+Useful Linux Commands:
+----------------------
+top              = CPU and process monitoring
+free -h          = Memory utilization
+df -h            = Disk utilization
+iostat -xz 1     = Disk I/O performance
+vmstat 1         = CPU, memory and system activity
+
+For Azure Database:
+Azure Monitor + PostgreSQL server metrics.
+
+
+------------------------------------------------------------
+2. ACTIVE QUERY MONITORING
+------------------------------------------------------------
+
+Q. How do you check currently running queries?
+
+Ans:
+PostgreSQL provides pg_stat_activity to monitor active
+database connections and queries.
+
+SQL:
+SELECT
+    pid,
+    usename,
+    state,
+    query,
+    now() - query_start AS duration
+FROM pg_stat_activity
+WHERE state = 'active'
+ORDER BY duration DESC;
+
+Important columns:
+------------------
+pid          = Process ID of database connection
+usename      = Database user
+state        = Active / Idle / Idle in transaction
+query        = Currently executing query
+query_start  = Query start time
+
+Q. What if a query is running for too long?
+
+Ans:
+1. Check pg_stat_activity.
+2. Identify the query and execution duration.
+3. Check its execution plan.
+4. Identify missing indexes or inefficient JOINs.
+5. Optimize the query.
+
+To cancel a running query:
+
+SELECT pg_cancel_backend(12345);
+
+To terminate a database connection:
+
+SELECT pg_terminate_backend(12345);
+
+NOTE:
+pg_cancel_backend = Cancels current query.
+pg_terminate_backend = Terminates entire connection.
+
+
+------------------------------------------------------------
+3. SLOW QUERY MONITORING
+------------------------------------------------------------
+
+Q. How do you identify slow queries?
+
+Ans:
+PostgreSQL provides pg_stat_statements extension
+to track query execution statistics.
+
+Enable:
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+
+Find expensive queries:
+
+SELECT
+    query,
+    calls,
+    total_exec_time,
+    mean_exec_time
+FROM pg_stat_statements
+ORDER BY total_exec_time DESC
+LIMIT 10;
+
+Important:
+----------
+calls           = Number of executions
+total_exec_time = Total execution time
+mean_exec_time  = Average execution time
+
+Q. How do you optimize a slow query?
+
+Ans:
+1. Identify slow query.
+2. Run EXPLAIN ANALYZE.
+3. Check whether sequential scan is happening.
+4. Check missing or inefficient indexes.
+5. Optimize JOINs and filtering conditions.
+6. Test query performance again.
+
+Example:
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM customers
+WHERE customer_id = 101;
+
+Important concepts:
+-------------------
+Sequential Scan = PostgreSQL scans table rows.
+Index Scan      = PostgreSQL uses an index to find rows.
+Execution Time  = Actual query execution time.
+Buffers        = Shows data page access activity.
+
+NOTE:
+Sequential Scan is not always bad.
+For small tables or queries returning many rows,
+it can be more efficient than Index Scan.
+
+
+------------------------------------------------------------
+4. DATABASE CONNECTION MONITORING
+------------------------------------------------------------
+
+Q. How do you monitor database connections?
+
+Ans:
+Use pg_stat_activity.
+
+SELECT
+    state,
+    COUNT(*)
+FROM pg_stat_activity
+GROUP BY state;
+
+Check maximum connections:
+
+SHOW max_connections;
+
+Check current connections:
+
+SELECT COUNT(*) FROM pg_stat_activity;
+
+Important:
+----------
+max_connections = Maximum allowed database connections.
+
+Connection issues can happen when:
+- Too many application connections.
+- Connections are not released properly.
+- Long-running idle sessions.
+- Application connection pooling is missing.
+
+Solution:
+---------
+1. Identify unnecessary connections.
+2. Optimize application connection handling.
+3. Use connection pooling (PgBouncer).
+4. Increase max_connections only after checking
+   available memory and workload.
+
+INTERVIEW:
+What is connection pooling?
+
+Connection pooling reuses existing database connections
+instead of creating a new connection for every request.
+
+Example: PgBouncer.
+
+
+------------------------------------------------------------
+5. LOCKS AND DEADLOCKS
+------------------------------------------------------------
+
+Q. What is a database lock?
+
+Ans:
+A lock prevents conflicting transactions from modifying
+the same data simultaneously.
+
+Example:
+Transaction A updates customer record 101.
+Transaction B also wants to update customer record 101.
+
+Transaction B may have to wait until Transaction A completes.
+
+Q. What is a deadlock?
+
+Ans:
+A deadlock happens when two transactions wait for
+each other's locked resources.
+
+Example:
+
+Transaction A:
+- Locks Table 1.
+- Wants to access Table 2.
+
+Transaction B:
+- Locks Table 2.
+- Wants to access Table 1.
+
+Both transactions are waiting for each other.
+
+PostgreSQL detects deadlocks automatically and aborts
+one transaction to resolve the situation.
+
+Q. How do you troubleshoot locks?
+
+Check active sessions:
+
+SELECT
+    pid,
+    state,
+    wait_event_type,
+    wait_event,
+    query
+FROM pg_stat_activity
+WHERE wait_event_type = 'Lock';
+
+Check lock information:
+
+SELECT * FROM pg_locks;
+
+Solutions:
+----------
+1. Identify blocking transactions.
+2. Check long-running transactions.
+3. Keep transactions short.
+4. Access tables in a consistent order.
+5. Terminate problematic sessions if necessary.
+
+IMPORTANT:
+Lock = Normal database mechanism.
+Deadlock = Circular waiting between transactions.
+
+
+============================================================
+6. DATABASE ADMINISTRATION
+============================================================
+
+------------------------------------------------------------
+6.1 DATABASE BACKUP
+------------------------------------------------------------
+
+Q. What is database backup?
+
+Ans:
+Creating a copy of database data so that it can be
+restored in case of accidental deletion, corruption
+or infrastructure failure.
+
+Types of PostgreSQL Backup:
+
+1. Logical Backup:
+   - Uses pg_dump.
+   - Backs up database objects and data.
+   - Can restore individual databases.
+
+2. Physical Backup:
+   - Copies PostgreSQL database files.
+   - Used for complete database recovery.
+   - Supports WAL-based recovery.
+
+Logical Backup Example:
+
+pg_dump -U postgres -d icms_db -F c -f icms_backup.dump
+
+Meaning:
+-U = Database user
+-d = Database name
+-F c = Custom backup format
+-f = Output backup file
+
+Backup all databases and global objects:
+
+pg_dumpall -U postgres -f full_backup.sql
+
+IMPORTANT:
+pg_dumpall includes global objects such as roles.
+
+
+------------------------------------------------------------
+6.2 DATABASE RESTORE
+------------------------------------------------------------
+
+Q. How do you restore a PostgreSQL database?
+
+Ans:
+
+For custom-format backup:
+
+Create database:
+
+CREATE DATABASE icms_restore;
+
+Restore:
+
+pg_restore -U postgres -d icms_restore icms_backup.dump
+
+For plain SQL backup:
+
+psql -U postgres -d icms_restore -f backup.sql
+
+Difference:
+-----------
+pg_dump    = Creates logical backup.
+pg_restore = Restores custom/directory/tar backups.
+psql       = Executes SQL scripts, including plain SQL dumps.
+
+
+------------------------------------------------------------
+6.3 BACKUP AND RECOVERY - IMPORTANT
+------------------------------------------------------------
+
+Q. What is WAL?
+
+WAL = Write Ahead Log.
+
+Ans:
+PostgreSQL records database changes in WAL before
+the corresponding data pages are written to disk.
+
+Purpose:
+- Crash recovery.
+- Point-in-Time Recovery (PITR).
+- Replication.
+
+Q. What is Point-in-Time Recovery?
+
+Ans:
+PITR allows us to restore a database to a specific
+time before an unwanted change or failure.
+
+Example:
+
+10:00 AM = Database backup.
+11:00 AM = Important records accidentally deleted.
+11:30 AM = Issue identified.
+
+Using base backup + archived WAL files,
+we can recover the database to 10:59 AM.
+
+NOTE:
+WAL archiving and recovery configuration are required
+for this type of recovery.
+
+
+------------------------------------------------------------
+6.4 DATABASE USERS AND PERMISSIONS
+------------------------------------------------------------
+
+Q. How do you create a database user?
+
+CREATE USER app_user WITH PASSWORD 'StrongPassword';
+
+Q. How do you grant database permissions?
+
+GRANT CONNECT ON DATABASE icms_db TO app_user;
+
+After connecting to icms_db:
+
+GRANT USAGE ON SCHEMA public TO app_user;
+
+GRANT SELECT, INSERT, UPDATE
+ON ALL TABLES IN SCHEMA public
+TO app_user;
+
+Q. How do you revoke permissions?
+
+REVOKE INSERT, UPDATE
+ON ALL TABLES IN SCHEMA public
+FROM app_user;
+
+Q. How do you check existing users?
+
+\du
+
+Q. How do you check database permissions?
+
+\dp
+
+IMPORTANT:
+-----------
+CREATE USER = Creates a login-capable role by default.
+GRANT       = Assigns permissions.
+REVOKE      = Removes permissions.
+\du         = Lists roles.
+\dp         = Shows object permissions.
+
+
+------------------------------------------------------------
+6.5 ROLES AND ACCESS MANAGEMENT
+------------------------------------------------------------
+
+Q. What is a role in PostgreSQL?
+
+Ans:
+A role is an entity that can own database objects
+and receive permissions.
+
+A role can have LOGIN or NOLOGIN attributes.
+
+Example:
+
+CREATE ROLE read_only;
+
+GRANT CONNECT ON DATABASE icms_db TO read_only;
+
+GRANT USAGE ON SCHEMA public TO read_only;
+
+GRANT SELECT ON ALL TABLES IN SCHEMA public
+TO read_only;
+
+Create application user:
+
+CREATE USER app_user WITH PASSWORD 'StrongPassword';
+
+Assign role:
+
+GRANT read_only TO app_user;
+
+Now app_user inherits permissions from read_only
+by default.
+
+Enterprise Best Practice:
+-------------------------
+1. Create separate roles for different responsibilities.
+2. Avoid using PostgreSQL superuser for applications.
+3. Follow least privilege principle.
+4. Give applications only required permissions.
+5. Keep administrative and application accounts separate.
+
+
+------------------------------------------------------------
+6.6 DATABASE LOG MONITORING
+------------------------------------------------------------
+
+Q. What are PostgreSQL logs?
+
+Ans:
+PostgreSQL logs contain information about database
+operations, errors, warnings and performance issues.
+
+We use logs to troubleshoot:
+- Failed connections.
+- Authentication failures.
+- Slow queries.
+- Deadlocks.
+- Database errors.
+- Server startup and shutdown issues.
+
+Important PostgreSQL logging parameters:
+
+SHOW logging_collector;
+SHOW log_min_duration_statement;
+SHOW log_connections;
+SHOW log_disconnections;
+SHOW log_lock_waits;
+SHOW deadlock_timeout;
+
+Important parameters:
+---------------------
+logging_collector
+= Enables PostgreSQL log collection into log files.
+
+log_min_duration_statement
+= Logs queries taking longer than configured duration.
+
+Example:
+log_min_duration_statement = 1000
+
+Means queries taking more than 1000 milliseconds
+(1 second) are logged.
+
+log_connections
+= Logs connection attempts.
+
+log_disconnections
+= Logs connection termination.
+
+log_lock_waits
+= Logs lock waits exceeding deadlock_timeout.
+
+Q. How do you troubleshoot database errors?
+
+Ans:
+1. Check PostgreSQL server logs.
+2. Identify error messages and timestamps.
+3. Check affected queries and connections.
+4. Check locks and resource utilization.
+5. Identify root cause and apply corrective action.
+
+
+============================================================
+7. IMPORTANT INTERVIEW SCENARIOS
+============================================================
+
+Q1. Application suddenly reports database connection errors.
+What will you check?
+
+Ans:
+1. Check database server availability.
+2. Check network connectivity.
+3. Check PostgreSQL logs.
+4. Check current connections.
+5. Check max_connections limit.
+6. Check authentication and permissions.
+
+Q2. Database is responding very slowly. What will you do?
+
+Ans:
+1. Check CPU, memory and disk utilization.
+2. Check active queries using pg_stat_activity.
+3. Identify slow queries using pg_stat_statements.
+4. Analyze queries using EXPLAIN ANALYZE.
+5. Check indexes and locks.
+6. Optimize problematic queries.
+
+Q3. Someone accidentally deletes important records.
+How will you recover?
+
+Ans:
+1. Stop further destructive operations.
+2. Identify the deletion time.
+3. Check available backups.
+4. Use backup and WAL files if PITR is configured.
+5. Restore to a separate environment.
+6. Validate recovered data.
+7. Plan production recovery.
+
+Q4. Two transactions are stuck. What will you do?
+
+Ans:
+1. Check pg_stat_activity.
+2. Identify sessions waiting for locks.
+3. Check pg_locks.
+4. Identify blocking transactions.
+5. Check for deadlock errors in logs.
+6. Resolve the blocking transaction carefully.
+
+
+============================================================
+8. QUICK REVISION - MUST REMEMBER
+============================================================
+
+pg_stat_activity       = Active connections and queries.
+pg_stat_statements     = Query execution statistics.
+pg_locks               = Database lock information.
+pg_stat_database       = Database-level statistics.
+
+EXPLAIN ANALYZE        = Query execution analysis.
+pg_cancel_backend     = Cancel running query.
+pg_terminate_backend  = Terminate connection.
+
+pg_dump                = Logical database backup.
+pg_dumpall             = Backup all databases and globals.
+pg_restore             = Restore custom-format backup.
+pg_basebackup          = Physical base backup.
+
+WAL                    = Write Ahead Log.
+PITR                   = Point-In-Time Recovery.
+
+GRANT                  = Assign permissions.
+REVOKE                 = Remove permissions.
+\du                    = List roles.
+\dp                    = Show object permissions.
+
+PgBouncer              = Connection pooling.
+Deadlock               = Circular transaction waiting.
+Index                  = Helps speed up data retrieval.
+
+============================================================
+                 END OF NOTES
+============================================================

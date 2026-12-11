@@ -1,0 +1,1271 @@
+
+
+
+#####################################################################
+# AZURE LOAD BALANCER (LAYER 4 - TCP/UDP)
+#####################################################################
+
+# FLOW:
+# Public IP -> Load Balancer -> Frontend -> Backend Pool -> VM NIC
+# Health Probe checks backend health. LB Rule distributes traffic.
+
+
+# 1. PUBLIC IP (Required for Public Load Balancer)
+resource "azurerm_public_ip" "lb_pip" {
+  name                = "pip-lb"
+  resource_group_name = azurerm_resource_group.rg.name
+  location            = azurerm_resource_group.rg.location
+  allocation_method   = "Static"       # Standard LB requires Static.
+  sku                 = "Standard"
+}
+
+
+# 2. LOAD BALANCER
+resource "azurerm_lb" "lb" {
+  name                = "lb-prod"
+  resource_group_name = azurerm_resource_group.rg.name
+  location            = azurerm_resource_group.rg.location
+  sku                 = "Standard"
+  sku_tier            = "Regional"
+
+  frontend_ip_configuration {
+    name                 = "lb-frontend"
+    public_ip_address_id = azurerm_public_ip.lb_pip.id  # Existing Public IP ID.
+  }
+}
+
+
+# 3. BACKEND ADDRESS POOL
+resource "azurerm_lb_backend_address_pool" "backend" {
+  name            = "lb-backend"
+  loadbalancer_id = azurerm_lb.lb.id                    # Existing LB ID.
+}
+
+
+# 4. ASSOCIATE VM NIC WITH BACKEND POOL
+resource "azurerm_network_interface_backend_address_pool_association" "vm1" {
+  network_interface_id    = azurerm_network_interface.vm1_nic.id # Existing VM NIC.
+  ip_configuration_name   = "internal"                           # NIC IP configuration name.
+  backend_address_pool_id = azurerm_lb_backend_address_pool.backend.id
+}
+
+
+# 5. HEALTH PROBE
+resource "azurerm_lb_probe" "probe" {
+  name                = "http-probe"
+  loadbalancer_id     = azurerm_lb.lb.id
+  protocol            = "Http"            # Tcp / Http / Https.
+  port                = 80                # Backend application port.
+  request_path        = "/health"         # Application health endpoint.
+  interval_in_seconds = 15                # Probe interval.
+}
+
+
+# 6. LOAD BALANCING RULE
+resource "azurerm_lb_rule" "http" {
+  name                           = "http-rule"
+  loadbalancer_id                = azurerm_lb.lb.id
+  protocol                       = "Tcp"
+  frontend_ip_configuration_name = "lb-frontend"  # LB frontend block name.
+  frontend_port                  = 80              # Client-facing port.
+  backend_port                   = 80              # VM application port.
+  backend_address_pool_ids       = [azurerm_lb_backend_address_pool.backend.id]
+  probe_id                       = azurerm_lb_probe.probe.id
+  load_distribution              = "Default"       # Default / SourceIP / SourceIPProtocol.
+  idle_timeout_in_minutes        = 4
+  enable_tcp_reset               = true
+  disable_outbound_snat          = false
+}
+
+
+# 7. OUTBOUND RULE (Optional - Internet connectivity)
+resource "azurerm_lb_outbound_rule" "outbound" {
+  name                    = "outbound-rule"
+  loadbalancer_id         = azurerm_lb.lb.id
+  protocol                = "All"  # Tcp / Udp / All.
+  backend_address_pool_id = azurerm_lb_backend_address_pool.backend.id
+
+  frontend_ip_configuration {
+    name = "lb-frontend"           # Existing LB frontend name.
+  }
+
+  allocated_outbound_ports = 1024
+  idle_timeout_in_minutes  = 4
+  tcp_reset_enabled        = true
+}
+
+
+#####################################################################
+# AZURE APPLICATION GATEWAY (LAYER 7 - HTTP/HTTPS)
+#####################################################################
+
+# FLOW:
+# Public IP -> Frontend -> Listener -> Routing Rule
+# -> Backend Pool + HTTP Settings -> Backend VM
+#
+# IMPORTANT:
+# App Gateway requires a dedicated subnet.
+# Public IP must be created separately for public frontend.
+
+
+# 1. PUBLIC IP
+resource "azurerm_public_ip" "appgw_pip" {
+  name                = "pip-appgw"
+  resource_group_name = azurerm_resource_group.rg.name
+  location            = azurerm_resource_group.rg.location
+  allocation_method   = "Static"
+  sku                 = "Standard"
+}
+
+
+# 2. APPLICATION GATEWAY
+resource "azurerm_application_gateway" "appgw" {
+
+  name                = "appgw-prod"
+  resource_group_name = azurerm_resource_group.rg.name
+  location            = azurerm_resource_group.rg.location
+
+  # SKU
+  sku {
+    name     = "Standard_v2"    # Standard_v2 / WAF_v2.
+    tier     = "Standard_v2"    # Must match SKU tier.
+    capacity = 2                # Fixed instance count.
+  }
+
+  # GATEWAY SUBNET
+  gateway_ip_configuration {
+    name      = "appgw-ip-config"
+    subnet_id = azurerm_subnet.appgw_subnet.id  # Dedicated App Gateway subnet.
+  }
+
+  # FRONTEND IP
+  frontend_ip_configuration {
+    name                 = "appgw-frontend"
+    public_ip_address_id = azurerm_public_ip.appgw_pip.id  # Existing Public IP.
+  }
+
+  # FRONTEND PORT
+  frontend_port {
+    name = "http-port"
+    port = 80                  # Client-facing port.
+  }
+
+  # BACKEND POOL
+  backend_address_pool {
+    name = "backend-pool"
+    ip_addresses = [
+      "10.0.2.4",              # Backend VM private IP.
+      "10.0.2.5"               # Second backend VM private IP.
+    ]
+
+    # Alternatively:
+    # fqdns = ["backend.example.com"]
+  }
+
+  # BACKEND HTTP SETTINGS
+  backend_http_settings {
+    name                  = "backend-http-settings"
+    cookie_based_affinity = "Disabled"  # Enabled / Disabled.
+    port                  = 80          # Backend application port.
+    protocol              = "Http"      # Http / Https.
+    request_timeout       = 30          # Backend response timeout.
+    probe_name            = "health-probe" # Existing probe block name.
+  }
+
+  # HEALTH PROBE
+  probe {
+    name                = "health-probe"
+    protocol            = "Http"
+    path                = "/health"     # Backend health endpoint.
+    host                = "127.0.0.1"   # Host header for probe.
+    interval            = 30
+    timeout             = 30
+    unhealthy_threshold = 3
+    match {
+      status_code = ["200-399"]         # Accepted response codes.
+    }
+  }
+
+  # HTTP LISTENER
+  http_listener {
+    name                           = "http-listener"
+    frontend_ip_configuration_name = "appgw-frontend" # Frontend IP block.
+    frontend_port_name              = "http-port"      # Frontend port block.
+    protocol                        = "Http"           # Http / Https.
+  }
+
+  # REQUEST ROUTING RULE
+  request_routing_rule {
+    name                       = "routing-rule"
+    rule_type                  = "Basic"          # Basic / PathBasedRouting.
+    http_listener_name         = "http-listener"  # Listener block.
+    backend_address_pool_name  = "backend-pool"   # Backend pool block.
+    backend_http_settings_name = "backend-http-settings" # HTTP settings block.
+    priority                   = 100              # Lower number = higher priority.
+  }
+
+  tags = {
+    Environment = "Production"
+  }
+}
+
+
+#####################################################################
+# OPTIONAL APP GATEWAY CONFIGURATIONS
+#####################################################################
+
+# AUTOSCALING (Use instead of fixed capacity)
+#
+# autoscale_configuration {
+#   min_capacity = 2
+#   max_capacity = 5
+# }
+
+# HTTPS LISTENER
+#
+# frontend_port {
+#   name = "https-port"
+#   port = 443
+# }
+#
+# ssl_certificate {
+#   name     = "appgw-cert"
+#   data     = filebase64("certificate.pfx")
+#   password = var.ssl_password
+# }
+#
+# http_listener {
+#   name                           = "https-listener"
+#   frontend_ip_configuration_name = "appgw-frontend"
+#   frontend_port_name             = "https-port"
+#   protocol                       = "Https"
+#   ssl_certificate_name           = "appgw-cert"
+# }
+
+# WAF:
+# Use azurerm_web_application_firewall_policy and associate
+# its ID through firewall_policy_id in Application Gateway.
+
+
+#####################################################################
+# RESOURCE DEPENDENCY - QUICK REVISION
+#####################################################################
+
+# LOAD BALANCER:
+#
+# Public IP ----------------------+
+#                                 |
+# Resource Group -> Load Balancer |
+#                      |          |
+#                      +----------+
+#                      |
+#                Backend Pool
+#                      |
+#                VM NIC Association
+#                      |
+#                 Health Probe
+#                      |
+#                 LB Rule
+#
+# APPLICATION GATEWAY:
+#
+# Resource Group
+#      |
+# VNet -> Dedicated App Gateway Subnet
+#      |
+# Public IP
+#      |
+# Application Gateway
+#      |
+#      |-- SKU
+#      |-- Gateway IP Configuration
+#      |-- Frontend IP Configuration
+#      |-- Frontend Port
+#      |-- Backend Address Pool
+#      |-- Backend HTTP Settings
+#      |-- Health Probe
+#      |-- HTTP Listener
+#      |-- Request Routing Rule
+
+
+#####################################################################
+# IMPORTANT DEPENDENCY REFERENCES
+#####################################################################
+
+# public_ip_address_id  = azurerm_public_ip.xxx.id
+# subnet_id             = azurerm_subnet.xxx.id
+# loadbalancer_id       = azurerm_lb.xxx.id
+# backend_address_pool_id = azurerm_lb_backend_address_pool.xxx.id
+# probe_id              = azurerm_lb_probe.xxx.id
+# network_interface_id  = azurerm_network_interface.xxx.id
+
+# App Gateway internal name references:
+# frontend_ip_configuration_name = "appgw-frontend"
+# frontend_port_name              = "http-port"
+# http_listener_name              = "http-listener"
+# backend_address_pool_name       = "backend-pool"
+# backend_http_settings_name      = "backend-http-settings"
+# probe_name                      = "health-probe"
+
+# .id reference = Another Terraform resource.
+# "name" reference = A named block inside the same resource.
+# Terraform automatically creates implicit dependencies
+# when one resource references another resource's attribute.
+#####################################################################
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+#####################################################################
+# 1. AZURE LOAD BALANCER
+#####################################################################
+
+# DEFINITION:
+# Azure Load Balancer operates at Layer 4 (TCP/UDP).
+# It distributes incoming network traffic across backend resources.
+#
+# TRAFFIC FLOW:
+# Client -> Frontend IP -> LB Rule -> Backend Pool -> VM/NIC
+#
+# MAIN COMPONENTS:
+# 1. Frontend IP Configuration
+# 2. Backend Address Pool
+# 3. Health Probe
+# 4. Load Balancing Rule
+
+
+#####################################################################
+# A. PUBLIC IP FOR LOAD BALANCER
+#####################################################################
+
+# QUESTION:
+# Does Load Balancer need an already-created Public IP?
+#
+# ANSWER:
+# Yes, if you want a PUBLIC Load Balancer.
+# Create the Public IP first and reference its ID in LB frontend.
+#
+# For an INTERNAL Load Balancer, use subnet_id and private IP
+# instead of public_ip_address_id.
+
+resource "azurerm_public_ip" "lb_pip" {
+
+  name                = "pip-lb-prod"                # Name of Public IP resource.
+  resource_group_name = azurerm_resource_group.rg.name # Existing RG name.
+  location            = azurerm_resource_group.rg.location # Same Azure region.
+
+  allocation_method   = "Static"                      # Standard LB requires Standard SKU Public IP.
+  sku                 = "Standard"                    # Public IP SKU.
+
+  # zones             = ["1", "2", "3"]               # Optional. Availability Zones, if supported.
+}
+
+
+#####################################################################
+# B. LOAD BALANCER RESOURCE
+#####################################################################
+
+resource "azurerm_lb" "lb" {
+
+  name                = "lb-prod"                     # Load Balancer name.
+  resource_group_name = azurerm_resource_group.rg.name # Existing RG.
+  location            = azurerm_resource_group.rg.location # Azure region.
+
+  sku                 = "Standard"                    # Standard is recommended for production.
+  sku_tier            = "Regional"                    # Regional or Global.
+
+  # FRONTEND IP CONFIGURATION
+  # This defines the IP address through which clients access LB.
+
+  frontend_ip_configuration {
+
+    name = "lb-frontend"                               # Logical name of frontend configuration.
+
+    public_ip_address_id = azurerm_public_ip.lb_pip.id # ID from previously created Public IP.
+
+    # For INTERNAL LB, use these instead:
+    # subnet_id = azurerm_subnet.lb_subnet.id          # Existing subnet ID.
+    # private_ip_address_allocation = "Static"         # Static or Dynamic.
+    # private_ip_address = "10.0.2.10"                 # Optional static private IP.
+
+  }
+
+  tags = {
+    Environment = "Production"                         # Resource tags.
+    Project     = "ICMS"
+  }
+}
+
+
+#####################################################################
+# C. BACKEND ADDRESS POOL
+#####################################################################
+
+# DEFINITION:
+# Backend Pool contains the VM/NIC instances that receive traffic.
+#
+# NOTE:
+# Creating the pool does not automatically add VMs to it.
+# You must associate VM NIC IP configurations with this pool.
+
+resource "azurerm_lb_backend_address_pool" "lb_backend" {
+
+  name            = "lb-backend-pool"                  # Backend Pool name.
+  loadbalancer_id = azurerm_lb.lb.id                   # ID from LB resource.
+}
+
+
+#####################################################################
+# D. ASSOCIATE VM NIC WITH BACKEND POOL
+#####################################################################
+
+# QUESTION:
+# How do we add VMs to the Load Balancer Backend Pool?
+#
+# ANSWER:
+# Associate the VM NIC IP configuration with Backend Pool ID.
+#
+# DEPENDENCY:
+# VM NIC must already exist.
+
+resource "azurerm_network_interface_backend_address_pool_association" "vm1_lb" {
+
+  network_interface_id    = azurerm_network_interface.vm1_nic.id
+  # Existing VM NIC ID.
+
+  ip_configuration_name   = "internal"
+  # IP configuration name inside the NIC.
+  # Usually "internal" if that is how you created the NIC.
+
+  backend_address_pool_id = azurerm_lb_backend_address_pool.lb_backend.id
+  # Backend Pool ID from previous resource.
+}
+
+
+resource "azurerm_network_interface_backend_address_pool_association" "vm2_lb" {
+
+  network_interface_id    = azurerm_network_interface.vm2_nic.id
+  # Second VM NIC ID.
+
+  ip_configuration_name   = "internal"
+  # Existing NIC IP configuration name.
+
+  backend_address_pool_id = azurerm_lb_backend_address_pool.lb_backend.id
+  # Same Backend Pool ID.
+}
+
+
+#####################################################################
+# E. HEALTH PROBE
+#####################################################################
+
+# DEFINITION:
+# Health Probe checks whether backend VMs are healthy.
+# Unhealthy VMs stop receiving new traffic.
+#
+# TYPES:
+# Tcp  -> Checks whether a TCP port is responding.
+# Http -> Checks an HTTP URL and expects a successful response.
+# Https -> Checks an HTTPS URL.
+#
+# EXAMPLE:
+# Application running on VM port 80.
+
+resource "azurerm_lb_probe" "lb_probe" {
+
+  name            = "lb-health-probe"                 # Probe name.
+  loadbalancer_id = azurerm_lb.lb.id                   # Existing LB ID.
+
+  protocol        = "Http"                             # Tcp, Http or Https.
+  port            = 80                                 # Backend application port.
+  request_path    = "/health"                          # HTTP health endpoint.
+
+  interval_in_seconds = 15                             # Probe interval in seconds.
+  number_of_probes    = 2                              # Failed probes before unhealthy status.
+
+  # For TCP probe:
+  # protocol = "Tcp"
+  # port     = 8080
+  # request_path is not required.
+}
+
+
+#####################################################################
+# F. LOAD BALANCING RULE
+#####################################################################
+
+# DEFINITION:
+# LB Rule defines how traffic moves from frontend to backend.
+#
+# EXAMPLE:
+# Client connects to Public IP on port 80.
+# LB forwards traffic to backend VMs on port 80.
+#
+# DEPENDENCIES:
+# 1. LB ID                 -> From azurerm_lb.
+# 2. Frontend configuration -> Name from LB frontend block.
+# 3. Backend Pool ID       -> From backend pool resource.
+# 4. Probe ID              -> From health probe resource.
+
+resource "azurerm_lb_rule" "http_rule" {
+
+  name            = "lb-http-rule"                    # Rule name.
+  loadbalancer_id = azurerm_lb.lb.id                  # Existing LB ID.
+
+  protocol        = "Tcp"                              # Tcp, Udp or All.
+
+  frontend_ip_configuration_name = "lb-frontend"
+  # Must match frontend_ip_configuration.name in LB resource.
+
+  frontend_port = 80                                   # Port exposed to clients.
+  backend_port  = 80                                   # Port on backend VMs.
+
+  backend_address_pool_ids = [
+    azurerm_lb_backend_address_pool.lb_backend.id
+  ]
+  # Backend Pool ID created above.
+
+  probe_id = azurerm_lb_probe.lb_probe.id
+  # Health Probe ID created above.
+
+  load_distribution = "Default"
+  # Default = 5-tuple distribution.
+  # SourceIP = 2-tuple distribution.
+  # SourceIPProtocol = 3-tuple distribution.
+
+  idle_timeout_in_minutes = 4                          # Idle connection timeout.
+
+  enable_tcp_reset = true                              # Sends TCP reset on idle timeout.
+
+  disable_outbound_snat = false                        # Enables outbound SNAT through LB.
+}
+
+
+#####################################################################
+# G. OUTBOUND RULE (OPTIONAL)
+#####################################################################
+
+# DEFINITION:
+# Outbound Rule defines how backend VMs access the internet
+# through the Load Balancer frontend Public IP.
+
+resource "azurerm_lb_outbound_rule" "outbound" {
+
+  name            = "lb-outbound-rule"                # Outbound rule name.
+  loadbalancer_id = azurerm_lb.lb.id                  # Existing LB ID.
+
+  protocol = "All"                                     # Tcp, Udp or All.
+
+  backend_address_pool_id = azurerm_lb_backend_address_pool.lb_backend.id
+  # Existing backend pool ID.
+
+  frontend_ip_configuration {
+    name = "lb-frontend"
+    # Existing LB frontend configuration name.
+  }
+
+  allocated_outbound_ports = 1024                     # Outbound SNAT ports per backend instance.
+  idle_timeout_in_minutes = 4                          # Idle connection timeout.
+  tcp_reset_enabled = true                             # Enables TCP reset.
+}
+
+
+#####################################################################
+# H. INBOUND NAT RULE (OPTIONAL)
+#####################################################################
+
+# DEFINITION:
+# Inbound NAT Rule maps a frontend port to a specific backend VM port.
+#
+# USE CASE:
+# Access a particular VM through the Load Balancer.
+# Unlike LB Rule, NAT Rule targets a specific VM/NIC configuration.
+
+resource "azurerm_lb_nat_rule" "vm1_rdp" {
+
+  name            = "vm1-rdp-nat"                      # NAT Rule name.
+  resource_group_name = azurerm_resource_group.rg.name # Existing RG.
+  loadbalancer_id = azurerm_lb.lb.id                   # Existing LB ID.
+
+  protocol       = "Tcp"                               # TCP or UDP.
+  frontend_port  = 50001                               # Port exposed on LB frontend.
+  backend_port   = 3389                                # Port on target VM.
+
+  frontend_ip_configuration_name = "lb-frontend"
+  # Existing frontend configuration name.
+
+  enable_tcp_reset = true                              # Enables TCP reset.
+  idle_timeout_in_minutes = 4                          # Connection idle timeout.
+}
+
+
+#####################################################################
+# LOAD BALANCER DEPENDENCY SUMMARY
+#####################################################################
+
+# Public LB:
+#
+# Resource Group
+#      |
+# Public IP
+#      |
+# Load Balancer (Frontend IP Configuration)
+#      |
+# Backend Address Pool
+#      |
+# VM NIC Association
+#      |
+# Health Probe
+#      |
+# Load Balancing Rule
+#      |
+# Traffic Distribution
+#
+# IMPORTANT:
+# Terraform automatically creates implicit dependencies when
+# one resource references another resource's ID or attribute.
+#
+# Example:
+# public_ip_address_id = azurerm_public_ip.lb_pip.id
+#
+# Terraform understands that Public IP must be created before LB.
+
+
+#####################################################################
+# 2. AZURE APPLICATION GATEWAY
+#####################################################################
+
+# DEFINITION:
+# Application Gateway operates at Layer 7 (HTTP/HTTPS).
+# It distributes web traffic based on HTTP/HTTPS information.
+#
+# FEATURES:
+# - URL-based routing.
+# - Host-based routing.
+# - SSL/TLS termination.
+# - Web Application Firewall (WAF).
+# - Cookie-based session affinity.
+#
+# TRAFFIC FLOW:
+#
+# Client
+#   |
+# Public IP
+#   |
+# Frontend IP Configuration
+#   |
+# Listener (Port 80/443)
+#   |
+# Request Routing Rule
+#   |
+# Backend Pool + Backend HTTP Settings
+#   |
+# Backend VM / Application
+#
+#
+# IMPORTANT:
+# Application Gateway requires a DEDICATED SUBNET.
+# Do not place VMs or other resources in the App Gateway subnet.
+#
+# App Gateway subnet must be in the same VNet as the gateway.
+
+
+#####################################################################
+# A. PUBLIC IP FOR APPLICATION GATEWAY
+#####################################################################
+
+# QUESTION:
+# Does App Gateway require a separately created Public IP?
+#
+# ANSWER:
+# Yes, when configuring a public frontend.
+# Create Public IP first and reference its ID.
+#
+# For Standard_v2 and WAF_v2, use Standard SKU and Static allocation.
+
+resource "azurerm_public_ip" "appgw_pip" {
+
+  name                = "pip-appgw-prod"               # Public IP name.
+  resource_group_name = azurerm_resource_group.rg.name # Existing RG.
+  location            = azurerm_resource_group.rg.location # Same region.
+
+  allocation_method = "Static"                         # Static Public IP.
+  sku               = "Standard"                       # Standard SKU.
+
+  # zones = ["1", "2", "3"]                           # Optional. Supported zones.
+}
+
+
+#####################################################################
+# B. APPLICATION GATEWAY RESOURCE
+#####################################################################
+
+resource "azurerm_application_gateway" "appgw" {
+
+  name                = "appgw-prod"                   # Application Gateway name.
+  resource_group_name = azurerm_resource_group.rg.name # Existing RG.
+  location            = azurerm_resource_group.rg.location # Azure region.
+
+  ###################################################################
+  # 1. SKU BLOCK
+  ###################################################################
+
+  sku {
+
+    name = "Standard_v2"
+    # Standard_v2 = Standard Application Gateway.
+    # WAF_v2 = Application Gateway with Web Application Firewall.
+
+    tier = "Standard_v2"
+    # Standard_v2 or WAF_v2.
+
+    capacity = 2
+    # Minimum/initial instance capacity.
+    # For autoscaling, use min_capacity and max_capacity below.
+  }
+
+  # OPTIONAL AUTOSCALING:
+  #
+  # autoscale_configuration {
+  #   min_capacity = 2  # Minimum gateway instances.
+  #   max_capacity = 5  # Maximum gateway instances.
+  # }
+  #
+  # Do not configure fixed capacity and autoscale together.
+
+
+  ###################################################################
+  # 2. GATEWAY IP CONFIGURATION
+  ###################################################################
+
+  # DEFINITION:
+  # Defines the subnet where Application Gateway is deployed.
+  #
+  # DEPENDENCY:
+  # Requires an already-created dedicated App Gateway subnet.
+
+  gateway_ip_configuration {
+
+    name      = "appgw-ip-config"                      # Configuration name.
+
+    subnet_id = azurerm_subnet.appgw_subnet.id
+    # Existing dedicated Application Gateway subnet ID.
+    # Example subnet CIDR: 10.0.3.0/24.
+  }
+
+
+  ###################################################################
+  # 3. FRONTEND IP CONFIGURATION
+  ###################################################################
+
+  # DEFINITION:
+  # Defines the IP address through which clients access App Gateway.
+  #
+  # PUBLIC:
+  # Reference previously created Public IP.
+  #
+  # PRIVATE:
+  # Use private_ip_address and private_ip_address_allocation.
+
+  frontend_ip_configuration {
+
+    name = "appgw-frontend"
+    # Frontend configuration name.
+
+    public_ip_address_id = azurerm_public_ip.appgw_pip.id
+    # Existing App Gateway Public IP ID.
+
+    # For private frontend:
+    # subnet_id = azurerm_subnet.appgw_subnet.id
+    # private_ip_address = "10.0.3.10"
+    # private_ip_address_allocation = "Static"
+  }
+
+
+  ###################################################################
+  # 4. FRONTEND PORT
+  ###################################################################
+
+  # DEFINITION:
+  # Defines the port on which Application Gateway listens.
+
+  frontend_port {
+
+    name = "http-port"                                # Frontend port name.
+    port = 80                                         # Client-facing port.
+  }
+
+  # For HTTPS:
+  #
+  # frontend_port {
+  #   name = "https-port"
+  #   port = 443
+  # }
+
+
+  ###################################################################
+  # 5. BACKEND ADDRESS POOL
+  ###################################################################
+
+  # DEFINITION:
+  # Contains backend servers receiving application traffic.
+  #
+  # IMPORTANT:
+  # Unlike Load Balancer, App Gateway backend pool can contain:
+  # - VM Private IP addresses.
+  # - VM FQDNs.
+  # - VM Scale Set instances.
+  # - App Service FQDNs.
+  #
+  # No separate backend pool resource is required.
+  # Backend pool is defined INSIDE azurerm_application_gateway.
+
+  backend_address_pool {
+
+    name = "appgw-backend-pool"
+    # Backend Pool name.
+
+    ip_addresses = [
+      "10.0.2.4",
+      "10.0.2.5"
+    ]
+    # Private IP addresses of backend VMs.
+    # These IPs must be reachable from App Gateway.
+
+    # Alternatively:
+    # fqdns = ["backend.example.com"]
+    # Use FQDNs instead of IP addresses when required.
+  }
+
+
+  ###################################################################
+  # 6. BACKEND HTTP SETTINGS
+  ###################################################################
+
+  # DEFINITION:
+  # Defines HOW Application Gateway communicates with backend servers.
+  #
+  # It defines:
+  # - Backend port.
+  # - Backend protocol.
+  # - Connection timeout.
+  # - Cookie-based affinity.
+  # - Health probe association.
+  #
+  # IMPORTANT:
+  # Frontend Port = Client to App Gateway.
+  # Backend Port  = App Gateway to Backend VM.
+
+  backend_http_settings {
+
+    name = "backend-http-settings"
+    # HTTP Settings name.
+
+    cookie_based_affinity = "Disabled"
+    # Enabled or Disabled.
+    # Maintains session affinity using App Gateway cookies.
+
+    port = 80
+    # Port on which backend application is listening.
+
+    protocol = "Http"
+    # Http or Https.
+    # Https enables encrypted communication to backend.
+
+    request_timeout = 30
+    # Maximum time in seconds to wait for backend response.
+
+    probe_name = "appgw-health-probe"
+    # Associates the custom health probe defined below.
+
+    # OPTIONAL:
+    # host_name = "backend.example.com"
+    # Overrides the Host header sent to backend.
+
+    # pick_host_name_from_backend_address = true
+    # Uses hostname from backend FQDN.
+    # Do not use together with host_name.
+
+    # cookie_based_affinity = "Enabled"
+    # Enables session persistence.
+
+    # connection_draining {
+    #   enabled = true
+    #   drain_timeout_sec = 30
+    # }
+    # Allows existing connections to complete during backend removal.
+  }
+
+
+  ###################################################################
+  # 7. CUSTOM HEALTH PROBE
+  ###################################################################
+
+  # DEFINITION:
+  # Checks whether backend application is healthy.
+  #
+  # Example:
+  # Backend application exposes /health endpoint on port 80.
+
+  probe {
+
+    name = "appgw-health-probe"
+    # Probe name. Must match backend_http_settings.probe_name.
+
+    protocol = "Http"
+    # Http or Https.
+
+    host = "127.0.0.1"
+    # Host header sent in probe request.
+    # Use the appropriate backend hostname when required.
+
+    path = "/health"
+    # Health endpoint path.
+
+    interval = 30
+    # Time between health checks in seconds.
+
+    timeout = 30
+    # Maximum time to wait for probe response.
+
+    unhealthy_threshold = 3
+    # Number of consecutive failures before backend is unhealthy.
+
+    port = 80
+    # Optional custom probe port.
+    # If omitted, backend HTTP settings port is used.
+
+    match {
+      status_code = ["200-399"]
+      # Accepted HTTP response status codes.
+
+      # body = "healthy"
+      # Optional expected response body content.
+    }
+  }
+
+
+  ###################################################################
+  # 8. HTTP LISTENER
+  ###################################################################
+
+  # DEFINITION:
+  # Listener receives incoming client requests.
+  #
+  # It connects:
+  # Frontend IP + Frontend Port + Protocol + Optional Hostname
+  #
+  # DEPENDENCIES:
+  # - frontend_ip_configuration_name -> Frontend IP block.
+  # - frontend_port_name             -> Frontend Port block.
+
+  http_listener {
+
+    name = "http-listener"
+    # Listener name.
+
+    frontend_ip_configuration_name = "appgw-frontend"
+    # Must match frontend_ip_configuration.name.
+
+    frontend_port_name = "http-port"
+    # Must match frontend_port.name.
+
+    protocol = "Http"
+    # Http or Https.
+
+    # host_name = "www.example.com"
+    # Optional. Used for host-based routing.
+
+    # require_sni = false
+    # Used for HTTPS listeners when SNI is required.
+
+    # ssl_certificate_name = "appgw-ssl-cert"
+    # Required for HTTPS listener.
+    # Must match an SSL certificate block.
+  }
+
+
+  ###################################################################
+  # 9. REQUEST ROUTING RULE
+  ###################################################################
+
+  # DEFINITION:
+  # Connects the Listener with Backend Pool and Backend HTTP Settings.
+  #
+  # It decides where incoming requests should be forwarded.
+  #
+  # DEPENDENCIES:
+  # - http_listener_name       -> HTTP Listener.
+  # - backend_address_pool_name -> Backend Pool.
+  # - backend_http_settings_name -> Backend HTTP Settings.
+
+  request_routing_rule {
+
+    name = "http-routing-rule"
+    # Routing rule name.
+
+    rule_type = "Basic"
+    # Basic = Routes requests to one backend pool.
+    # PathBasedRouting = Routes based on URL path.
+
+    http_listener_name = "http-listener"
+    # Must match http_listener.name.
+
+    backend_address_pool_name = "appgw-backend-pool"
+    # Must match backend_address_pool.name.
+
+    backend_http_settings_name = "backend-http-settings"
+    # Must match backend_http_settings.name.
+
+    priority = 100
+    # Rule priority. Lower number means higher priority.
+    # Required for Standard_v2 and WAF_v2.
+  }
+
+
+  ###################################################################
+  # 10. WAF CONFIGURATION (OPTIONAL)
+  ###################################################################
+
+  # DEFINITION:
+  # WAF = Web Application Firewall.
+  # Protects web applications against common web attacks.
+
+  # waf_configuration {
+  #
+  #   enabled = true
+  #   # Enables WAF.
+  #
+  #   firewall_mode = "Prevention"
+  #   # Detection = Logs detected attacks.
+  #   # Prevention = Detects and blocks attacks.
+  #
+  #   rule_set_type = "OWASP"
+  #   # Web Application Firewall managed rule set.
+  #
+  #   rule_set_version = "3.2"
+  #   # Example rule set version.
+  #
+  #   file_upload_limit_mb = 100
+  #   # Maximum allowed file upload size.
+  #
+  #   request_body_check = true
+  #   # Enables request body inspection.
+  #
+  #   max_request_body_size_kb = 128
+  #   # Maximum inspected request body size.
+  # }
+
+  # NOTE:
+  # For WAF_v2, use the appropriate WAF policy configuration.
+  # waf_configuration is a legacy configuration approach.
+  # Prefer azurerm_web_application_firewall_policy for new deployments.
+
+
+  ###################################################################
+  # 11. SSL CERTIFICATE (OPTIONAL - HTTPS)
+  ###################################################################
+
+  # DEFINITION:
+  # SSL Certificate is required for HTTPS listener configuration.
+  #
+  # Certificate can be supplied through a PFX file or Key Vault.
+  #
+  # Example using PFX:
+
+  # ssl_certificate {
+  #
+  #   name = "appgw-ssl-cert"
+  #   # Must match http_listener.ssl_certificate_name.
+  #
+  #   data = filebase64("certificate.pfx")
+  #   # Base64 encoded PFX certificate.
+  #
+  #   password = var.ssl_certificate_password
+  #   # Password protecting the PFX file.
+  # }
+
+
+  ###################################################################
+  # 12. TAGS
+  ###################################################################
+
+  tags = {
+    Environment = "Production"
+    Project     = "ICMS"
+  }
+
+}
+
+
+#####################################################################
+# APPLICATION GATEWAY DEPENDENCY SUMMARY
+#####################################################################
+
+# Resource Group
+#      |
+# Virtual Network
+#      |
+# Dedicated App Gateway Subnet
+#      |
+# Public IP
+#      |
+# Application Gateway
+#      |
+#      |-- SKU
+#      |
+#      |-- Gateway IP Configuration
+#      |
+#      |-- Frontend IP Configuration
+#      |
+#      |-- Frontend Port
+#      |
+#      |-- Backend Address Pool
+#      |
+#      |-- Backend HTTP Settings
+#      |
+#      |-- Health Probe
+#      |
+#      |-- HTTP Listener
+#      |
+#      |-- Request Routing Rule
+#
+# IMPORTANT:
+# All the above App Gateway components are configured inside
+# ONE azurerm_application_gateway resource.
+#
+# Unlike Load Balancer, you do not create separate Terraform
+# resources for its backend pool, probe, listener or routing rule.
+
+
+#####################################################################
+# 3. LOAD BALANCER VS APPLICATION GATEWAY
+#####################################################################
+
+# LOAD BALANCER:
+# - Operates at Layer 4 (TCP/UDP).
+# - Distributes network traffic.
+# - Uses Frontend IP, Backend Pool, Probe and LB Rule.
+# - Does not understand HTTP URL paths.
+# - Commonly used for VM-based workloads and AKS services.
+
+# APPLICATION GATEWAY:
+# - Operates at Layer 7 (HTTP/HTTPS).
+# - Distributes application traffic.
+# - Supports URL-based and hostname-based routing.
+# - Supports SSL termination and WAF.
+# - Uses Listener, Routing Rule, Backend Pool and HTTP Settings.
+
+# IMPORTANT DIFFERENCE:
+#
+# LOAD BALANCER:
+# Backend Pool + Probe + LB Rule are separate Terraform resources.
+#
+# APPLICATION GATEWAY:
+# Backend Pool + Probe + Listener + Routing Rule + HTTP Settings
+# are nested blocks inside a single Terraform resource.
+
+
+#####################################################################
+# 4. IMPLICIT DEPENDENCY - IMPORTANT FOR INTERVIEWS
+#####################################################################
+
+# Example 1:
+#
+# public_ip_address_id = azurerm_public_ip.lb_pip.id
+#
+# Terraform automatically understands that Public IP must be
+# created before Load Balancer.
+
+# Example 2:
+#
+# loadbalancer_id = azurerm_lb.lb.id
+#
+# Backend Pool depends on Load Balancer.
+
+# Example 3:
+#
+# backend_address_pool_id = azurerm_lb_backend_address_pool.lb_backend.id
+#
+# NIC Association depends on Backend Pool.
+
+# Example 4:
+#
+# subnet_id = azurerm_subnet.appgw_subnet.id
+#
+# Application Gateway depends on its subnet.
+
+# Example 5:
+#
+# frontend_ip_configuration_name = "appgw-frontend"
+#
+# This is NOT a Terraform resource reference.
+# It is a name reference to another nested block inside App Gateway.
+# Terraform does not create a resource dependency from this name.
+
+# IMPORTANT:
+# Use depends_on only when Terraform cannot automatically identify
+# a required dependency.
+# Do not add depends_on unnecessarily.
+
+
+#####################################################################
+# 5. QUICK INTERVIEW REVISION
+#####################################################################
+
+# LOAD BALANCER:
+#
+# 1. Create Public IP (only for public LB).
+# 2. Create Load Balancer.
+# 3. Configure Frontend IP.
+# 4. Create Backend Address Pool.
+# 5. Associate VM NICs with Backend Pool.
+# 6. Create Health Probe.
+# 7. Create Load Balancing Rule.
+# 8. Configure Outbound Rule if required.
+
+# APPLICATION GATEWAY:
+#
+# 1. Create dedicated App Gateway Subnet.
+# 2. Create Public IP (only for public frontend).
+# 3. Create Application Gateway.
+# 4. Configure SKU and Gateway IP Configuration.
+# 5. Configure Frontend IP and Frontend Port.
+# 6. Configure Backend Address Pool.
+# 7. Configure Backend HTTP Settings.
+# 8. Configure Health Probe.
+# 9. Configure HTTP Listener.
+# 10. Configure Request Routing Rule.
+# 11. Configure SSL Certificate and WAF if required.

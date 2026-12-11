@@ -1,0 +1,379 @@
+================================================================
+       AKS PRODUCTION TROUBLESHOOTING - POD PENDING
+================================================================
+SCENARIO:
+Application: Insurance Claims Management System (ICMS)
+Cluster: aks-icms-prod | Namespace: production
+Deployment: claims-api | Desired Replicas: 3
+Node Pool: userpool | Worker Nodes: 3
+INCIDENT:
+Application team deployed a new backend version. After deployment,
+one new Pod remained in Pending state and was not becoming ready.
+----------------------------------------------------------------
+STEP 1: IDENTIFY THE AFFECTED POD
+----------------------------------------------------------------
+Command:
+kubectl get pods -n production
+Output:
+NAME                         READY   STATUS
+claims-api-7d8f9c6b5-abc12   1/1     Running
+claims-api-7d8f9c6b5-def34   1/1     Running
+claims-api-8a9b7c6d5-xyz89   0/1     Pending
+UNDERSTANDING:
+- First two Pods are running, but the third is Pending.
+- Kubernetes has created the new Pod, but it has not been
+  assigned to a worker node yet.
+----------------------------------------------------------------
+STEP 2: DESCRIBE THE AFFECTED POD
+----------------------------------------------------------------
+Command:
+kubectl describe pod claims-api-8a9b7c6d5-xyz89 -n production
+IMPORTANT:
+This command displays detailed information about the Pod.
+Scroll down in the terminal to inspect its different sections.
+No separate command is required to see Events.
+----------------------------------------------------------------
+STEP 3: UNDERSTAND THE COMPLETE DESCRIBE POD OUTPUT
+----------------------------------------------------------------
+Below is a representative enterprise Pod output.
+Actual fields and values depend on the Pod configuration and state.
+A. BASIC INFORMATION
+---------------------------------
+Name:           claims-api-8a9b7c6d5-xyz89
+Namespace:      production
+Node:           <none>
+Start Time:     Thu, 20 Nov 2026 10:30:00 +0000
+Status:         Pending
+Meaning:
+- Name: Actual Pod name.
+- Namespace: Kubernetes namespace where the Pod exists.
+- Node: Worker node assigned to the Pod; <none> means not assigned.
+- Start Time: When the Pod was created.
+- Status: Current Pod lifecycle status.
+
+B. OWNERSHIP INFORMATION
+---------------------------------
+Labels:
+  app: claims-api
+  environment: production
+  version: v2
+Annotations:
+  kubectl.kubernetes.io/restartedAt: "2026-11-20T10:30:00Z"
+Controlled By: ReplicaSet/claims-api-8a9b7c6d5
+Meaning:
+- Labels: Key-value tags used to identify and group Kubernetes objects.
+- Annotations: Additional metadata attached to the Pod.
+- Controlled By: Shows which Kubernetes controller manages the Pod.
+- ReplicaSet: Maintains the desired number of running Pod replicas.
+IMPORTANT:
+In a typical Deployment, the ownership chain is:
+Deployment -> ReplicaSet -> Pod.
+
+C. POD PLACEMENT INFORMATION
+---------------------------------
+Node:           <none>
+Node-Selectors: workload=backend
+Tolerations:
+  node.kubernetes.io/not-ready:NoExecute
+  node.kubernetes.io/unreachable:NoExecute
+Meaning:
+- Node Selector: Restricts the Pod to nodes having matching labels.
+- Tolerations: Allow a Pod to be scheduled on nodes with matching taints.
+- Node: Shows the worker node assigned to the Pod.
+
+D. CONTAINER INFORMATION
+---------------------------------
+Containers:
+  claims-api:
+    Image: icmsacr.azurecr.io/claims-api:v2.0
+    Port: 8080/TCP
+    Limits:
+      cpu:     1
+      memory:  2Gi
+    Requests:
+      cpu:     600m
+      memory:  1Gi
+Meaning:
+- Container Name: Name of the container inside the Pod.
+- Image: Container image pulled from Azure Container Registry (ACR).
+- Port: Container port exposed by the application.
+- Requests: Minimum resources required for scheduling.
+- Limits: Maximum CPU and memory resources allowed for the container.
+
+E. ENVIRONMENT VARIABLES
+---------------------------------
+Environment:
+  ASPNETCORE_ENVIRONMENT: Production
+  DATABASE_NAME: ICMS
+  DATABASE_SERVER: <set to the server address>
+Meaning:
+- Environment variables provide configuration to the application.
+- They can contain normal values or references to Kubernetes Secrets.
+- Secret values are not necessarily displayed in plain text.
+
+F. VOLUME MOUNTS
+---------------------------------
+Mounts:
+  /app/secrets from kv-secrets (ro)
+Meaning:
+- Mounts connect storage or projected data to a container directory.
+- /app/secrets is the directory accessible inside the container.
+- kv-secrets is the volume name.
+- ro means read-only access.
+IMPORTANT:
+In AKS, a volume can be backed by Azure Disk, Azure Files,
+a Kubernetes Secret or another supported volume source.
+
+G. VOLUMES
+---------------------------------
+Volumes:
+  kv-secrets:
+    Type: CSI
+    Driver: secrets-store.csi.k8s.io
+Meaning:
+- Volumes define the storage or data sources available to containers.
+- CSI means Container Storage Interface, a standard for storage plugins.
+- Secrets Store CSI Driver can mount secrets from Azure Key Vault
+  into the Pod filesystem.
+
+H. CONDITIONS
+---------------------------------
+Conditions:
+  Type                         Status
+  PodScheduled                 False
+  Initialized                  True
+  ContainersReady              False
+  Ready                        False
+Meaning:
+- PodScheduled: Whether the Pod has been assigned to a worker node.
+- Initialized: Whether required initialization containers have completed.
+- ContainersReady: Whether all containers are ready.
+- Ready: Whether the Pod is ready to serve application traffic.
+NOTE:
+Actual condition values depend on the Pod's current lifecycle stage.
+
+I. QOS CLASS
+---------------------------------
+QoS Class: Burstable
+Meaning:
+QoS (Quality of Service) Class indicates how Kubernetes classifies
+the Pod based on its CPU and memory requests and limits.
+Three classes:
+- Guaranteed: Every container has equal CPU and memory requests/limits.
+- Burstable: At least one request/limit is specified, but it does
+  not meet Guaranteed criteria.
+- BestEffort: No CPU or memory requests/limits are specified.
+
+J. EVENTS - MOST IMPORTANT FOR INITIAL TROUBLESHOOTING
+------------------------------------------------------------------
+Events:
+Type      Reason             Age   From               Message
+Warning   FailedScheduling   3m    default-scheduler  0/3 nodes
+                                                       available:
+                                                       3 Insufficient cpu.
+Meaning:
+- Type: Warning = An abnormal condition needs investigation.
+- Reason: FailedScheduling = Scheduler could not find a suitable node.
+- Age: 3m = Event occurred approximately three minutes ago.
+- From: default-scheduler = Event generated by Kubernetes Scheduler.
+- Message: All three nodes lack sufficient available CPU.
+CONCLUSION:
+Events help identify what happened and why the Pod encountered
+a problem. The Message usually provides the most useful clue.
+----------------------------------------------------------------
+STEP 4: VERIFY WORKER NODE RESOURCE ALLOCATION
+----------------------------------------------------------------
+Command:
+kubectl get nodes
+Output:
+aks-userpool-001    Ready
+aks-userpool-002    Ready
+aks-userpool-003    Ready
+Inspect a node:
+kubectl describe node aks-userpool-001
+Find:
+Allocatable:
+  cpu: 3800m
+Allocated resources:
+  Resource    Requests          Limits
+  cpu         3500m (92%)       6000m (158%)
+CALCULATION:
+Allocatable CPU = 3800m
+Existing CPU Requests = 3500m
+Remaining CPU = 3800m - 3500m = 300m
+New Pod CPU Request = 600m
+Available CPU (300m) < Required CPU (600m)
+RESULT: Pod cannot fit on this node.
+Repeat for the other two nodes.
+ROOT CAUSE: Insufficient allocatable CPU across all three nodes.
+IMPORTANT:
+CPU Requests at 92% does not mean actual CPU utilization is 92%.
+It means 92% of allocatable CPU is already requested by workloads.
+================================================================
+       OTHER POSSIBLE REASONS FOR FAILED SCHEDULING
+================================================================
+1. INSUFFICIENT CPU
+Event: Insufficient cpu.
+Meaning: Node does not have enough unrequested CPU for the Pod.
+Verify: kubectl describe node <node-name>
+Solution: Add node capacity or review Pod CPU requests.
+================================================================
+2. INSUFFICIENT MEMORY
+Event: Insufficient memory.
+Meaning: Node does not have enough unrequested memory for the Pod.
+Verify: kubectl describe node <node-name>
+Solution: Increase node capacity or review memory requests.
+================================================================
+3. NODE SELECTOR / NODE AFFINITY MISMATCH
+Event: node(s) didn't match Pod's node affinity/selector.
+Meaning: Pod requires specific node labels, but available nodes
+         do not match those requirements.
+Verify: kubectl get nodes --show-labels
+        kubectl describe pod <pod-name> -n production
+Solution: Correct node selector/affinity or apply required labels.
+================================================================
+4. TAINTS AND TOLERATIONS
+Meaning:
+Taint: A restriction applied to a node to prevent certain Pods
+       from being scheduled on it.
+Toleration: A permission configured on a Pod to allow it onto
+            a node having a matching taint.
+Example:
+Node taint: workload=restricted:NoSchedule
+Pod without matching toleration cannot be scheduled there.
+Verify: kubectl describe nodes
+        kubectl describe pod <pod-name> -n production
+Solution: Add appropriate toleration or use another suitable node.
+IMPORTANT: Toleration allows scheduling but does not guarantee it.
+================================================================
+5. NODE UNSCHEDULABLE
+Event: node(s) were unschedulable.
+Meaning: Node has been marked unschedulable, commonly using cordon.
+Verify: kubectl get nodes
+Solution: If maintenance is complete and node is healthy:
+        kubectl uncordon <node-name>
+================================================================
+6. UNBOUND PERSISTENT VOLUME CLAIM (PVC)
+Meaning:
+PVC: PersistentVolumeClaim; a request made by an application for storage.
+PV: PersistentVolume; the actual storage resource available to Kubernetes.
+StorageClass: Defines how Kubernetes dynamically provisions storage.
+Event: pod has unbound immediate PersistentVolumeClaims.
+Verify: kubectl get pvc -n production
+        kubectl describe pvc <pvc-name> -n production
+        kubectl get storageclass
+Solution: Check PVC, StorageClass and Azure Disk/Files provisioning.
+================================================================
+7. TOPOLOGY SPREAD CONSTRAINTS
+Meaning:
+Topology: A failure domain such as a node, availability zone or region.
+Topology Spread Constraints: Rules that distribute application Pods
+                           across different nodes or zones.
+Example:
+Three application replicas should be distributed across three zones
+to improve application availability.
+Important terms:
+- topologyKey: Identifies the topology domain, such as zone or node.
+- maxSkew: Maximum permitted difference in Pod distribution.
+- DoNotSchedule: Keep the Pod Pending if the distribution rule
+                 cannot be satisfied.
+- ScheduleAnyway: Schedule the Pod while preferring better distribution.
+Verify: kubectl describe pod <pod-name> -n production
+Solution: Review topology constraints, zone labels and node capacity.
+================================================================
+8. INSUFFICIENT EPHEMERAL STORAGE
+Meaning:
+Ephemeral Storage: Temporary local storage available on a worker node.
+It is used for container writable layers, logs and temporary files.
+Event: Insufficient ephemeral-storage.
+Verify: kubectl describe node <node-name>
+Solution: Review storage requests and node disk capacity.
+================================================================
+9. SPECIALIZED RESOURCES (GPU)
+Meaning:
+GPU: Graphics Processing Unit used for workloads requiring
+     specialized parallel processing.
+Event: Insufficient nvidia.com/gpu.
+Verify: kubectl describe node <node-name>
+Solution: Use a suitable GPU-enabled node pool and verify
+          GPU resource availability.
+================================================================
+10. MAXIMUM POD CAPACITY
+Event: Too many pods.
+Meaning: Node has reached its configured maximum Pod capacity,
+         even if CPU and memory are available.
+Verify: kubectl describe node <node-name>
+Solution: Add nodes or review node maxPods configuration.
+================================================================
+       AKS-SPECIFIC: CLUSTER AUTOSCALER
+================================================================
+Cluster Autoscaler: Automatically increases or decreases the
+number of worker nodes based on Pod scheduling requirements.
+Possible scale-up problems:
+- Azure vCPU quota exhausted: Azure subscription lacks sufficient
+  permitted virtual CPU quota.
+- VM SKU unavailable: Required VM size is unavailable in the region
+  or availability zone.
+- Subnet IP exhaustion: Subnet does not have enough free IP addresses.
+- Maximum node count reached: Node pool cannot scale beyond its limit.
+- Azure allocation failure: Azure cannot provision the requested VM.
+Useful checks:
+kubectl get events -n kube-system --sort-by=.lastTimestamp
+kubectl get configmap cluster-autoscaler-status -n kube-system -o yaml
+IMPORTANT: These are node provisioning/scale-up issues, not necessarily
+direct Kubernetes scheduling failure reasons.
+================================================================
+       STEP 5: FIX THE ORIGINAL CPU ISSUE
+================================================================
+OPTION 1: Scale AKS node pool if existing capacity is insufficient.
+OPTION 2: Ask the application team to review CPU resource requests.
+OPTION 3: Check Cluster Autoscaler, maximum node count and Azure limits.
+Do not blindly reduce CPU requests or manually scale an
+autoscaler-managed node pool.
+----------------------------------------------------------------
+STEP 6: VERIFY THE FIX
+----------------------------------------------------------------
+After additional node capacity becomes available:
+kubectl get nodes
+Output:
+aks-userpool-001    Ready
+aks-userpool-002    Ready
+aks-userpool-003    Ready
+aks-userpool-004    Ready
+Check Pods:
+kubectl get pods -n production
+Output:
+NAME                         READY   STATUS
+claims-api-7d8f9c6b5-abc12   1/1     Running
+claims-api-7d8f9c6b5-def34   1/1     Running
+claims-api-8a9b7c6d5-xyz89   1/1     Running
+RESULT: All three application replicas are running.
+================================================================
+       QUICK COMMAND REFERENCE
+================================================================
+kubectl get pods -n production
+kubectl describe pod <pod-name> -n production
+kubectl get events -n production --sort-by=.lastTimestamp
+kubectl get events -n production --field-selector involvedObject.name=<pod-name>
+kubectl get nodes
+kubectl describe node <node-name>
+kubectl get nodes --show-labels
+kubectl get pvc -n production
+kubectl get storageclass
+================================================================
+       INTERVIEW ANSWER
+================================================================
+If I find a Pod in Pending state, I first run kubectl describe pod
+to inspect its conditions and Events section. I specifically look
+for FailedScheduling and read the Message to understand why the
+Kubernetes Scheduler cannot assign the Pod to a worker node.
+Possible reasons include insufficient CPU or memory, node selector
+or affinity mismatch, untolerated taints, unbound PVCs, topology
+constraints and maximum Pod capacity.
+Based on the event message, I investigate the relevant area using
+kubectl commands. If the issue is related to node capacity, I check
+the worker nodes' allocatable and allocated resources and investigate
+AKS Cluster Autoscaler where required.
+My approach is to identify the exact scheduling constraint before
+making infrastructure or application changes.
+================================================================

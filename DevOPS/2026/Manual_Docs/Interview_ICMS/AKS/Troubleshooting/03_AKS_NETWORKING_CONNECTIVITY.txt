@@ -1,0 +1,1551 @@
+================================================================================================================
+                 AKS ENTERPRISE SCENARIO-BASED QUESTIONS
+                   SECTION 3: AKS NETWORKING & CONNECTIVITY
+                              ANSWERS (Q25–Q40)
+================================================================================================================
+
+
+Q25. YOUR AKS CLUSTER USES AZURE CNI. APPLICATION PODS ARE UNABLE TO COMMUNICATE
+     WITH AN APPLICATION HOSTED ON ANOTHER SPOKE VNET. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, identify the AKS network configuration.
+
+  az aks show \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --query networkProfile
+
+- Identify whether the cluster uses:
+  1. Azure CNI Overlay.
+  2. Azure CNI Flat Networking.
+  3. Azure CNI Pod Subnet.
+
+- Check the source and destination Pod details.
+
+  kubectl get pods -A -o wide
+
+- Execute into the source Pod.
+
+  kubectl exec -it <pod-name> -n <namespace> -- sh
+
+- Test DNS resolution.
+
+  nslookup <destination-hostname>
+
+- Test destination connectivity.
+
+  nc -zv <destination-private-ip> <port>
+
+TROUBLESHOOTING:
+
+1. VNET PEERING:
+   - Check whether AKS Spoke and Application Spoke have connectivity.
+   - Verify peering status is Connected.
+   - Check address spaces for IP overlap.
+   - If communication uses a Hub VNet, verify the actual routing path.
+   - Remember that VNet Peering is not transitive.
+
+2. UDR:
+   - Check whether traffic is routed through Azure Firewall or another NVA.
+   - Verify the next hop is correct.
+   - Check whether a route is overriding the expected VNet route.
+
+3. NSG:
+   - Verify outbound rules on the AKS subnet.
+   - Verify inbound rules on the destination subnet.
+   - Check whether the required protocol and destination port are allowed.
+
+4. AZURE FIREWALL:
+   - Check Network Rules.
+   - Check Firewall Logs.
+   - Verify whether traffic is being dropped.
+
+5. DNS:
+   - Check whether the destination hostname resolves to the correct private IP.
+
+6. NETWORK MODEL:
+   - With flat Azure CNI, Pod IPs come from the VNet address space and can be directly routable.
+   - With Azure CNI Overlay, outbound Pod traffic is translated to the node IP.
+
+RESOLUTION:
+- Correct VNet connectivity.
+- Fix UDR and NSG rules.
+- Allow required traffic through Azure Firewall.
+- Correct Private DNS configuration.
+- Ensure the destination allows traffic from the actual source IP range.
+
+PREVENTION:
+- Maintain non-overlapping CIDR ranges.
+- Document Hub-and-Spoke routing.
+- Monitor Azure Firewall logs.
+- Validate network connectivity before application deployment.
+
+
+Q26. YOUR AKS CLUSTER IS DEPLOYED IN A SPOKE VNET, AND THE HUB VNET CONTAINS AZURE FIREWALL.
+     INTERNET TRAFFIC FROM PODS IS NOT WORKING. HOW WILL YOU INVESTIGATE?
+
+ANSWER:
+- First, determine how AKS outbound traffic is configured.
+
+  az aks show \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --query networkProfile.outboundType
+
+- Check whether outboundType is configured for User Defined Routing (UDR).
+
+- Check the route table associated with the AKS subnet.
+
+  az network route-table route list \
+    --resource-group <rg> \
+    --route-table-name <route-table-name> \
+    -o table
+
+- Verify the default route:
+
+  Address Prefix: 0.0.0.0/0
+  Next Hop Type: Virtual Appliance
+  Next Hop Address: <Azure-Firewall-Private-IP>
+
+TROUBLESHOOTING:
+
+1. UDR:
+   - Verify that the AKS subnet is associated with the correct route table.
+   - Check that the default route points to Azure Firewall.
+   - Check the effective routes on the node NICs.
+
+2. AZURE FIREWALL:
+   - Check Firewall Policy.
+   - Verify Network Rules and Application Rules.
+   - Check whether required outbound traffic is allowed.
+   - Check Firewall logs for denied connections.
+
+3. NSG:
+   - Verify outbound rules on the AKS subnet.
+   - Check whether traffic is blocked before reaching the Firewall.
+
+4. DNS:
+   - Check whether Pods can resolve external hostnames.
+
+   kubectl exec -it <pod-name> -n <namespace> -- nslookup google.com
+
+5. FIREWALL SNAT:
+   - Verify that outbound internet traffic has a valid egress path.
+   - Check SNAT port availability and Firewall health.
+
+6. AKS OUTBOUND DEPENDENCIES:
+   - Verify required Azure endpoints and FQDNs are allowed.
+   - Check whether the Firewall is blocking AKS infrastructure dependencies.
+
+7. RETURN TRAFFIC:
+   - Verify that response traffic follows a valid return path.
+   - Check for asymmetric routing.
+
+RESOLUTION:
+- Correct the default UDR.
+- Allow required outbound traffic through Azure Firewall.
+- Correct DNS configuration.
+- Verify Firewall SNAT and routing.
+- Ensure required AKS endpoints are accessible.
+
+IMPORTANT:
+AKS outbound connectivity depends on the configured outbound type.
+Do not assume every AKS cluster sends internet traffic through Azure Firewall.
+
+PREVENTION:
+- Implement centralized egress through Azure Firewall.
+- Maintain approved outbound rules.
+- Monitor Firewall logs.
+- Alert on outbound connectivity failures.
+
+
+Q27. YOUR AKS APPLICATION NEEDS TO COMMUNICATE WITH AZURE SQL DATABASE THROUGH A PRIVATE ENDPOINT.
+     PRIVATE ENDPOINT IS CONNECTED, BUT THE APPLICATION CANNOT CONNECT. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, check the Private Endpoint connection status.
+
+  Azure Portal:
+  SQL Server → Networking → Private Access
+
+- Verify that the Private Endpoint connection is Approved.
+
+- Check the Private DNS Zone.
+
+  privatelink.database.windows.net
+
+- Verify that the Private DNS Zone is linked to the AKS VNet.
+
+STEP 1: CHECK DNS RESOLUTION
+
+- Execute into the application Pod.
+
+  kubectl exec -it <pod-name> -n <namespace> -- sh
+
+- Resolve the Azure SQL hostname.
+
+  nslookup <server-name>.database.windows.net
+
+EXPECTED RESULT:
+The hostname should ultimately resolve to the Private Endpoint IP address.
+
+STEP 2: CHECK TCP CONNECTIVITY
+
+  nc -zv <server-name>.database.windows.net 1433
+
+- If DNS works but TCP connectivity fails, investigate the network path.
+
+STEP 3: CHECK NETWORKING
+
+- Verify VNet Peering between Hub and Spoke.
+- Check NSG inbound and outbound rules.
+- Check UDR and effective routes.
+- Check Azure Firewall rules.
+- Verify that TCP 1433 is allowed.
+
+STEP 4: CHECK AZURE SQL CONFIGURATION
+
+- Verify Private Endpoint approval.
+- Check SQL Server availability.
+- Verify the correct server hostname and connection string.
+- Check authentication and database permissions.
+
+COMMON REASONS:
+
+1. PRIVATE DNS ZONE NOT LINKED:
+   AKS cannot resolve the SQL hostname to the Private Endpoint IP.
+
+2. PRIVATE ENDPOINT DISCONNECTED:
+   Connection is rejected or disconnected.
+
+3. NSG BLOCK:
+   Required traffic is blocked.
+
+4. AZURE FIREWALL:
+   Traffic is being dropped by Firewall rules.
+
+5. UDR:
+   Traffic is following an incorrect network path.
+
+6. AUTHENTICATION:
+   Network connectivity works, but application authentication fails.
+
+RESOLUTION:
+- Correct Private DNS Zone integration.
+- Approve the Private Endpoint connection.
+- Allow TCP 1433.
+- Fix routing and Firewall rules.
+- Correct Managed Identity or SQL authentication permissions.
+
+IMPORTANT:
+Private Endpoint provides private network connectivity.
+It does not automatically configure DNS, routing or application authentication.
+
+PREVENTION:
+- Use Private DNS Zones.
+- Configure proper VNet links.
+- Validate DNS and TCP connectivity.
+- Store sensitive database credentials securely.
+
+
+Q28. YOUR AKS CLUSTER CAN ACCESS THE INTERNET, BUT IT CANNOT PULL DOCKER IMAGES FROM ACR.
+     WHAT COULD BE THE REASON?
+
+ANSWER:
+- First, check the affected Pod.
+
+  kubectl get pods -n <namespace>
+
+- Describe the Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check the Events section for ImagePullBackOff or ErrImagePull.
+
+COMMON REASONS:
+
+1. ACR AUTHENTICATION:
+   AKS kubelet identity does not have permission to pull images.
+
+2. ACR PRIVATE ENDPOINT:
+   ACR is configured with Private Endpoint, but AKS cannot reach it.
+
+3. DNS:
+   ACR hostname is not resolving to the correct private IP.
+
+4. FIREWALL:
+   Required ACR endpoints are blocked.
+
+5. IMAGE NAME:
+   Incorrect repository name or image tag.
+
+6. ACR NETWORK RESTRICTIONS:
+   Public network access is disabled and private connectivity is not working.
+
+TROUBLESHOOTING:
+
+STEP 1: VERIFY IMAGE
+
+  az acr repository list \
+    --name <acr-name> \
+    -o table
+
+STEP 2: VERIFY IMAGE TAG
+
+  az acr repository show-tags \
+    --name <acr-name> \
+    --repository <repository-name> \
+    -o table
+
+STEP 3: VERIFY AKS-ACR CONNECTIVITY
+
+  az aks check-acr \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --acr <acr-name>.azurecr.io
+
+STEP 4: CHECK KUBELET IDENTITY
+
+  az aks show \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --query identityProfile.kubeletidentity
+
+STEP 5: CHECK PERMISSIONS
+
+- Verify whether the kubelet identity has the required ACR permission.
+- For traditional ACR RBAC configuration, verify AcrPull.
+- For ACR repositories using ABAC permissions, verify the appropriate
+  Container Registry Repository Reader role.
+
+STEP 6: CHECK PRIVATE CONNECTIVITY
+
+- Resolve ACR hostname.
+- Verify Private Endpoint.
+- Check Private DNS Zone.
+- Check Azure Firewall and NSG rules.
+
+RESOLUTION:
+- Assign required image-pull permissions to the kubelet identity.
+- Fix ACR Private Endpoint connectivity.
+- Correct Private DNS.
+- Allow required ACR traffic.
+- Correct repository name or image tag.
+
+IMPORTANT:
+AKS uses its kubelet identity for image pulling.
+Workload Identity is generally used by the application running inside the Pod,
+not for the initial image pull.
+
+PREVENTION:
+- Integrate AKS with ACR using managed identity.
+- Use Private Endpoint where required.
+- Monitor image pull failures.
+- Validate image availability before deployment.
+
+
+Q29. YOUR AKS CLUSTER USES PRIVATE CLUSTER CONFIGURATION.
+     DEVELOPERS CANNOT CONNECT TO THE KUBERNETES API SERVER FROM THEIR LOCAL MACHINES.
+     HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, understand that a Private AKS cluster does not expose its Kubernetes API Server
+  through a public API endpoint.
+
+- Developers need private network connectivity to the AKS API Server.
+
+STEP 1: CHECK PRIVATE CLUSTER CONFIGURATION
+
+  az aks show \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --query apiServerAccessProfile
+
+STEP 2: CHECK PRIVATE API SERVER DNS
+
+  nslookup <private-api-server-fqdn>
+
+EXPECTED RESULT:
+The private FQDN should resolve to the appropriate private IP address.
+
+STEP 3: CHECK NETWORK CONNECTIVITY
+
+- Verify whether the developer machine has connectivity through:
+  VPN Gateway.
+  ExpressRoute.
+  VNet Peering.
+  Connected management VM.
+
+- Test TCP 443.
+
+  nc -zv <private-api-server-fqdn> 443
+
+STEP 4: CHECK ROUTING
+
+- Check whether the developer network has a valid route to the AKS API Server.
+- Check UDR.
+- Check NSG.
+- Check Azure Firewall.
+- Check VPN Gateway routes.
+
+STEP 5: CHECK PRIVATE DNS
+
+- Verify Private DNS Zone.
+- Check VNet links.
+- Check custom DNS forwarding.
+- Check whether the corporate DNS server can resolve the private FQDN.
+
+STEP 6: CHECK AUTHENTICATION
+
+After network connectivity works:
+
+  az aks get-credentials \
+    --resource-group <rg> \
+    --name <aks-name>
+
+- Verify Microsoft Entra ID authentication.
+- Check kubelogin if required.
+- Check Kubernetes RBAC permissions.
+
+COMMON REASONS:
+1. Developer is not connected to VPN.
+2. No private route to AKS VNet.
+3. Private DNS resolution failure.
+4. NSG or Firewall blocking TCP 443.
+5. Missing VNet connectivity.
+6. Authentication or RBAC failure.
+
+RESOLUTION:
+- Establish VPN or ExpressRoute connectivity.
+- Fix private DNS resolution.
+- Correct routing and network security rules.
+- Configure developer authentication and RBAC.
+
+IMPORTANT:
+Private Cluster has two separate requirements:
+
+1. NETWORK CONNECTIVITY:
+   Developer must reach the private API Server.
+
+2. AUTHORIZATION:
+   Developer must have permission to access the Kubernetes cluster.
+
+PREVENTION:
+- Provide a dedicated management network.
+- Use VPN or ExpressRoute.
+- Configure centralized DNS forwarding.
+- Implement controlled cluster access.
+
+
+Q30. YOUR PRIVATE AKS CLUSTER API SERVER IS ACCESSIBLE FROM A VM INSIDE THE HUB VNET,
+     BUT NOT FROM A VM IN THE SPOKE VNET. WHAT WILL YOU INVESTIGATE?
+
+ANSWER:
+- Since the API Server is accessible from the Hub but not from the Spoke,
+  investigate connectivity between the Spoke and AKS private API Server.
+
+STEP 1: CHECK DNS
+
+From the Spoke VM:
+
+  nslookup <private-api-server-fqdn>
+
+- Check whether the hostname resolves correctly.
+- Compare the result with the Hub VM.
+
+STEP 2: CHECK VNET CONNECTIVITY
+
+- Check VNet Peering.
+- Verify peering status.
+- Check whether the Spoke has a valid network path to the AKS API Server.
+- Remember that VNet Peering is not transitive.
+
+IMPORTANT:
+If AKS is connected to Hub and the client VM is connected to another Spoke,
+traffic does not automatically pass through Hub simply because both networks
+are peered with Hub.
+
+STEP 3: CHECK UDR
+
+- Check the route table associated with the Spoke subnet.
+- Verify the route toward the AKS API Server private IP.
+- Check whether traffic is incorrectly sent through Azure Firewall or an NVA.
+
+STEP 4: CHECK NSG
+
+- Verify outbound rules from Spoke.
+- Verify inbound rules on the relevant destination network.
+- Allow required TCP 443 connectivity.
+
+STEP 5: CHECK AZURE FIREWALL
+
+- Verify whether traffic is routed through Firewall.
+- Check Firewall logs.
+- Check whether the source Spoke subnet is allowed.
+
+STEP 6: CHECK PRIVATE DNS
+
+- Verify whether the AKS Private DNS Zone is linked to the Spoke VNet.
+- If using custom DNS, check conditional forwarding.
+- Verify DNS forwarding from Spoke to the appropriate resolver.
+
+STEP 7: TEST API SERVER CONNECTIVITY
+
+  nc -zv <private-api-server-fqdn> 443
+
+  curl -kv https://<private-api-server-fqdn>/version
+
+COMMON REASONS:
+1. Missing Spoke-to-AKS network connectivity.
+2. Missing or incorrect UDR.
+3. VNet Peering limitation.
+4. NSG blocking TCP 443.
+5. Azure Firewall blocking traffic.
+6. Private DNS Zone not linked to Spoke.
+7. Incorrect custom DNS forwarding.
+
+RESOLUTION:
+- Establish the correct network path.
+- Configure required peering or Hub routing.
+- Correct DNS integration.
+- Fix NSG and Firewall rules.
+- Validate TCP 443 connectivity.
+
+PREVENTION:
+- Implement a standardized Hub-and-Spoke architecture.
+- Centralize Private DNS resolution.
+- Maintain documented routing paths.
+- Test private API Server connectivity from all management networks.
+
+
+Q31. YOUR AKS APPLICATION CAN RESOLVE THE AZURE SQL PRIVATE ENDPOINT HOSTNAME,
+     BUT THE CONNECTION IS STILL FAILING. WHAT COULD BE THE REASON?
+
+ANSWER:
+- First, verify DNS resolution.
+
+  nslookup <sql-server-name>.database.windows.net
+
+- Confirm that the hostname resolves to the expected Private Endpoint IP.
+
+- Since DNS resolution is successful, investigate connectivity beyond DNS.
+
+STEP 1: TEST TCP CONNECTION
+
+  nc -zv <sql-server-name>.database.windows.net 1433
+
+- If TCP connectivity fails, investigate network-level issues.
+
+STEP 2: CHECK PRIVATE ENDPOINT
+
+- Verify Private Endpoint connection status is Approved.
+- Verify the Private Endpoint is connected to the expected VNet.
+- Confirm the correct private IP is assigned.
+
+STEP 3: CHECK NETWORK SECURITY
+
+- Check NSG rules.
+- Check Azure Firewall rules.
+- Check UDR.
+- Check effective routes.
+- Verify TCP 1433 is allowed.
+
+STEP 4: CHECK AZURE SQL
+
+- Verify SQL Server availability.
+- Check service networking configuration.
+- Verify Private Endpoint connectivity.
+- Check whether the application uses the correct connection string.
+
+STEP 5: CHECK APPLICATION AUTHENTICATION
+
+- Validate SQL username and password or Managed Identity configuration.
+- Check database user permissions.
+- Check TLS configuration.
+- Check whether the application is connecting to the intended database.
+
+COMMON REASONS:
+1. NSG BLOCKING TRAFFIC.
+2. AZURE FIREWALL BLOCKING TCP 1433.
+3. INCORRECT ROUTING.
+4. PRIVATE ENDPOINT DISCONNECTED.
+5. WRONG CONNECTION STRING.
+6. AUTHENTICATION FAILURE.
+7. DATABASE SERVICE UNAVAILABLE.
+8. TLS OR APPLICATION CONFIGURATION ISSUE.
+
+RESOLUTION:
+- Fix the network path.
+- Correct Firewall and NSG rules.
+- Verify Private Endpoint status.
+- Correct application authentication.
+- Validate TCP connectivity independently from application authentication.
+
+IMPORTANT:
+DNS SUCCESS ≠ TCP CONNECTIVITY SUCCESS ≠ APPLICATION AUTHENTICATION SUCCESS.
+
+PREVENTION:
+- Monitor Private Endpoint connectivity.
+- Validate DNS, TCP and authentication separately.
+- Use Application Insights for dependency monitoring.
+
+
+Q32. YOUR AKS PODS CAN ACCESS EXTERNAL WEBSITES, BUT THEY CANNOT RESOLVE INTERNAL AZURE PRIVATE DNS ZONE RECORDS.
+     HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, execute into the affected Pod.
+
+  kubectl exec -it <pod-name> -n <namespace> -- sh
+
+- Check the DNS configuration.
+
+  cat /etc/resolv.conf
+
+- Test internal hostname resolution.
+
+  nslookup <internal-hostname>
+
+- Check whether the hostname resolves from a VM inside the same VNet.
+
+TROUBLESHOOTING:
+
+1. CORE DNS:
+   - Check whether CoreDNS Pods are running.
+
+     kubectl get pods -n kube-system -l k8s-app=kube-dns
+
+   - Check CoreDNS logs.
+
+     kubectl logs -n kube-system -l k8s-app=kube-dns
+
+   - Investigate DNS forwarding and upstream resolution.
+
+2. PRIVATE DNS ZONE:
+   - Check whether the required Private DNS Zone exists.
+   - Verify that the AKS VNet is linked to the zone.
+   - Check whether the correct DNS record exists.
+
+3. CUSTOM DNS:
+   - If the VNet uses custom DNS servers, verify that they can resolve
+     Azure Private DNS records.
+   - Check conditional forwarding configuration.
+
+4. HUB DNS:
+   - If centralized DNS is deployed in Hub, verify connectivity from AKS Spoke.
+   - Check DNS forwarding to Azure DNS Private Resolver or another configured resolver.
+
+5. NETWORK:
+   - Verify UDP 53 and TCP 53 connectivity to the configured DNS resolver.
+   - Check NSG, UDR and Firewall restrictions.
+
+COMMON REASONS:
+1. Private DNS Zone not linked to AKS VNet.
+2. Missing DNS records.
+3. CoreDNS forwarding problems.
+4. Incorrect custom DNS configuration.
+5. DNS Resolver unreachable.
+6. DNS traffic blocked by NSG or Firewall.
+
+RESOLUTION:
+- Link the Private DNS Zone to the AKS VNet.
+- Correct DNS records.
+- Fix custom DNS forwarding.
+- Resolve CoreDNS issues.
+- Allow required DNS traffic.
+
+IMPORTANT:
+CoreDNS is responsible for Kubernetes DNS service discovery and forwards
+external or configured private-zone queries according to its DNS configuration.
+
+PREVENTION:
+- Centralize DNS management.
+- Maintain correct Private DNS Zone links.
+- Monitor CoreDNS.
+- Validate private hostname resolution after network changes.
+
+
+Q33. YOUR AKS CLUSTER USES AZURE CNI OVERLAY.
+     PODS CAN COMMUNICATE WITH EACH OTHER, BUT AN EXTERNAL ON-PREMISES APPLICATION
+     CANNOT DIRECTLY COMMUNICATE WITH POD IP ADDRESSES. WHY?
+
+ANSWER:
+- First, understand how Azure CNI Overlay works.
+
+AZURE CNI OVERLAY:
+
+1. AKS worker nodes receive IP addresses from the VNet subnet.
+2. Application Pods receive IP addresses from a separate Pod CIDR.
+3. Pod-to-Pod communication works through the overlay network.
+4. When Pods communicate with external networks, their source IP is translated
+   to the node IP through SNAT.
+
+EXAMPLE:
+
+  AKS VNet:
+  Worker Node IP: 10.10.1.4
+
+  Pod CIDR:
+  Pod IP: 192.168.0.10
+
+  On-Premises Network:
+  172.16.1.10
+
+WHEN POD COMMUNICATES WITH ON-PREM:
+
+  Pod IP:       192.168.0.10
+       |
+       v
+  Azure CNI Overlay
+       |
+       v
+  SNAT
+       |
+       v
+  Node IP:      10.10.1.4
+       |
+       v
+  ExpressRoute / VPN
+       |
+       v
+  On-Premises Application
+
+- The external network sees the node IP as the source instead of the original Pod IP.
+
+WHY DIRECT ACCESS FAILS:
+- Overlay Pod IP addresses are not directly routable from external networks.
+- On-premises routers do not have a directly reachable route to individual overlay Pod IPs.
+
+RESOLUTION:
+If the on-premises application needs to access the AKS application:
+
+OPTION 1:
+- Expose the application using an Internal Load Balancer.
+- Make the private frontend IP reachable through VPN or ExpressRoute.
+
+OPTION 2:
+- Use an Ingress Controller with an internal frontend.
+
+OPTION 3:
+- If direct Pod IP connectivity from connected networks is a hard requirement,
+  consider a flat Azure CNI Pod Subnet network model.
+
+IMPORTANT:
+Do not try to solve an Azure CNI Overlay design limitation simply by adding
+a route to the overlay Pod CIDR.
+
+PREVENTION:
+- Select the networking model according to application connectivity requirements.
+- Plan Pod CIDR and VNet CIDR carefully.
+- Use Internal Load Balancer or Ingress for external application access.
+
+
+Q34. YOUR AKS CLUSTER USES KUBENET, AND YOU ARE EXPERIENCING ROUTING ISSUES
+     BETWEEN POD NETWORKS AND ON-PREMISES NETWORKS. HOW WILL YOU INVESTIGATE?
+
+ANSWER:
+- First, understand the kubenet networking model.
+
+KUBENET:
+
+1. Worker nodes receive IP addresses from the VNet subnet.
+2. Pods receive IP addresses from a separate Pod CIDR.
+3. UDR is used to route traffic between Pod networks across nodes.
+4. Azure networking handles routing through configured node routes.
+
+STEP 1: CHECK NETWORK CONFIGURATION
+
+  az aks show \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --query networkProfile
+
+- Check Pod CIDR.
+- Check service CIDR.
+- Check node subnet.
+
+STEP 2: CHECK ROUTE TABLE
+
+  az network route-table route list \
+    --resource-group <rg> \
+    --route-table-name <route-table-name> \
+    -o table
+
+- Verify routes for Pod CIDR ranges.
+- Check next-hop IP addresses.
+- Check whether route entries are missing or incorrect.
+
+STEP 3: CHECK NETWORK CONNECTIVITY
+
+- Check VNet-to-VNet connectivity.
+- Check VPN Gateway or ExpressRoute connectivity.
+- Check whether on-premises networks have overlapping CIDRs.
+- Verify routing toward the required destination.
+
+STEP 4: CHECK IP FORWARDING
+
+- Verify the required forwarding configuration on underlying network interfaces.
+- Check whether a network appliance is interfering with traffic.
+
+STEP 5: CHECK SECURITY
+
+- Verify NSG rules.
+- Check Azure Firewall.
+- Check on-premises firewall rules.
+- Check whether required traffic is allowed in both directions.
+
+STEP 6: CHECK RETURN ROUTING
+
+- Verify that on-premises systems have a valid return path.
+- Check whether response traffic is routed through the correct gateway.
+
+COMMON REASONS:
+1. Missing UDR routes.
+2. Incorrect next-hop IP.
+3. CIDR overlap.
+4. Missing ExpressRoute/VPN routes.
+5. NSG or Firewall blocking traffic.
+6. Incorrect return path.
+7. Route table limits or capacity issues.
+
+RESOLUTION:
+- Correct UDR entries.
+- Fix network connectivity.
+- Resolve CIDR overlap.
+- Correct NSG and Firewall rules.
+- Ensure routing is symmetrical.
+
+IMPORTANT:
+With kubenet, Pod IPs are not directly assigned from the VNet subnet.
+Outbound external traffic is generally translated to the node IP.
+If direct external access to Pod IPs is required, evaluate the networking model.
+
+PREVENTION:
+- Plan Pod CIDR separately from VNet and on-premises ranges.
+- Monitor route tables.
+- Maintain documented VPN/ExpressRoute routing.
+- Validate the route table during node pool scaling.
+
+
+Q35. YOUR AKS APPLICATION IS EXPOSED THROUGH AN INTERNAL LOAD BALANCER,
+     BUT USERS CONNECTED THROUGH VPN CANNOT ACCESS IT. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, verify that the Kubernetes Service is configured with type LoadBalancer.
+
+  kubectl get svc -n <namespace>
+
+- Check the Service details.
+
+  kubectl describe svc <service-name> -n <namespace>
+
+- Verify that the Internal Load Balancer has received a private IP.
+
+- Check whether the backend Pods are Ready.
+
+  kubectl get pods -n <namespace> -o wide
+
+- Check Service endpoints.
+
+  kubectl get endpoints <service-name> -n <namespace>
+
+TROUBLESHOOTING:
+
+1. INTERNAL LOAD BALANCER:
+   - Verify the assigned private IP.
+   - Check the frontend IP configuration.
+   - Check backend pool health.
+   - Check health probe configuration.
+
+2. VPN GATEWAY:
+   - Verify VPN tunnel status.
+   - Check whether the AKS Spoke VNet address range is reachable.
+   - Check route propagation.
+   - Check gateway transit configuration if Hub-and-Spoke is used.
+
+3. VNET PEERING:
+   - Verify connectivity between Hub and AKS Spoke.
+   - Check Allow Gateway Transit and Use Remote Gateways where applicable.
+
+4. UDR:
+   - Verify routes from the AKS subnet.
+   - Verify the VPN return route.
+   - Check for asymmetric routing.
+
+5. NSG:
+   - Check inbound and outbound traffic rules.
+   - Verify the required application port.
+
+6. DNS:
+   - Verify whether the application hostname resolves to the Internal Load Balancer IP.
+
+7. APPLICATION:
+   - Confirm that application Pods are Ready.
+   - Confirm that Service selectors and targetPort are correct.
+
+RESOLUTION:
+- Fix VPN routing.
+- Correct VNet Peering and Gateway Transit.
+- Configure the appropriate return route.
+- Allow application traffic through NSG and Firewall.
+- Correct Internal Load Balancer and health probe configuration.
+- Update internal DNS records.
+
+PREVENTION:
+- Maintain centralized private application DNS.
+- Document VPN routing.
+- Monitor VPN Gateway health.
+- Validate Internal Load Balancer connectivity from a connected test VM.
+
+
+Q36. YOUR AKS CLUSTER IS BEHIND AZURE FIREWALL.
+     SUDDENLY, APPLICATION OUTBOUND CONNECTIVITY STOPS WORKING.
+     WHAT COMPONENTS WILL YOU CHECK?
+
+ANSWER:
+- First, identify which outbound destinations are failing.
+
+  Examples:
+  Internet websites.
+  Azure PaaS services.
+  External APIs.
+  ACR.
+  On-premises applications.
+
+- Determine whether all Pods are affected or only specific applications.
+
+STEP 1: CHECK AKS OUTBOUND TYPE
+
+  az aks show \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --query networkProfile.outboundType
+
+STEP 2: CHECK UDR
+
+- Verify route table association.
+- Check default route 0.0.0.0/0.
+- Check next-hop IP.
+- Verify effective routes on node NICs.
+
+STEP 3: CHECK AZURE FIREWALL
+
+- Verify Firewall health.
+- Check Firewall Policy.
+- Check Network and Application Rules.
+- Review Firewall logs.
+- Check whether traffic is being denied.
+
+STEP 4: CHECK DNS
+
+- Execute into an affected Pod.
+
+  kubectl exec -it <pod-name> -n <namespace> -- sh
+
+- Test DNS.
+
+  nslookup <destination-hostname>
+
+STEP 5: CHECK NSG
+
+- Verify outbound NSG rules.
+- Ensure required traffic is not blocked.
+
+STEP 6: CHECK SNAT
+
+- Check whether Azure Firewall has sufficient SNAT port capacity.
+- Investigate possible SNAT exhaustion.
+- Review Firewall metrics.
+
+STEP 7: CHECK RETURN ROUTING
+
+- Verify response traffic returns through the correct path.
+- Check asymmetric routing and intermediate NVAs.
+
+STEP 8: CHECK NETWORK POLICY
+
+- Verify Kubernetes NetworkPolicies are not blocking egress traffic.
+
+COMMON REASONS:
+1. Incorrect UDR.
+2. Azure Firewall policy changes.
+3. Missing outbound FQDN or network rules.
+4. NSG blocking traffic.
+5. DNS resolution failure.
+6. SNAT port exhaustion.
+7. Firewall infrastructure issue.
+8. Asymmetric routing.
+9. Kubernetes NetworkPolicy blocking traffic.
+
+RESOLUTION:
+- Correct UDR.
+- Fix Firewall policy.
+- Allow required outbound destinations.
+- Resolve DNS problems.
+- Address SNAT capacity.
+- Correct routing and NetworkPolicy configuration.
+
+PREVENTION:
+- Monitor Azure Firewall metrics.
+- Enable diagnostic logs.
+- Implement change management for Firewall policies.
+- Monitor outbound connectivity from AKS.
+
+
+Q37. YOUR AKS CLUSTER IS RUNNING OUT OF AVAILABLE IP ADDRESSES.
+     NEW PODS CANNOT BE CREATED. HOW WILL YOU IDENTIFY AND RESOLVE IP EXHAUSTION?
+
+ANSWER:
+- First, identify the Pod status.
+
+  kubectl get pods -A
+
+- Describe the affected Pod.
+
+  kubectl describe pod <pod-name> -n <namespace>
+
+- Check Events for networking-related errors or failed IP allocation.
+
+- Identify the AKS networking model.
+
+  az aks show \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --query networkProfile
+
+TROUBLESHOOTING:
+
+1. CHECK SUBNET CAPACITY:
+   - Verify the AKS node subnet address range.
+   - Check available IP addresses.
+   - Remember that Azure reserves five IP addresses per subnet.
+
+2. CHECK NETWORKING MODEL:
+
+   AZURE CNI FLAT:
+   - Pods consume IP addresses from the VNet Pod/Node subnet configuration.
+   - Subnet sizing must account for Pod and node requirements.
+
+   AZURE CNI OVERLAY:
+   - Nodes consume IP addresses from the VNet subnet.
+   - Pods receive addresses from a separate Pod CIDR.
+   - The VNet subnet is not consumed by every individual Pod.
+
+   KUBENET:
+   - Nodes consume VNet subnet IPs.
+   - Pods use a separate Pod CIDR.
+
+3. CHECK NODE POOL CONFIGURATION:
+
+  az aks nodepool show \
+    --resource-group <rg> \
+    --cluster-name <aks-name> \
+    --name <nodepool> \
+    -o yaml
+
+- Check node count.
+- Check maxPods.
+- Check upgrade surge capacity.
+
+4. CHECK POD CIDR:
+   - Ensure Pod CIDR has enough addresses.
+   - Verify that the address range does not overlap with other networks.
+
+5. CHECK SCALING:
+   - Check whether scaling the Node Pool requires additional IP addresses.
+   - Consider temporary additional IP requirements during upgrades.
+
+RESOLUTION:
+- Increase available subnet address capacity where supported.
+- Add a suitably sized subnet and migrate or reconfigure workloads where necessary.
+- Select an appropriate networking model.
+- Increase Pod CIDR capacity where supported by the cluster design.
+- Optimize maxPods and node pool configuration.
+- Plan sufficient IP capacity for scaling and upgrades.
+
+IMPORTANT:
+Do not confuse these three address ranges:
+
+1. NODE SUBNET CIDR:
+   IP addresses used by worker nodes.
+
+2. POD CIDR:
+   IP address range used by application Pods.
+
+3. SERVICE CIDR:
+   Internal Kubernetes Service virtual IP range.
+
+They have different purposes.
+
+PREVENTION:
+- Plan IP addressing before AKS creation.
+- Calculate maximum node and Pod requirements.
+- Reserve capacity for upgrades and scaling.
+- Avoid CIDR overlap with Hub, Spoke and on-premises networks.
+
+
+Q38. YOUR AKS APPLICATION IS ACCESSIBLE INTERNALLY BUT NOT EXTERNALLY
+     THROUGH ITS PUBLIC LOAD BALANCER. HOW WILL YOU TROUBLESHOOT?
+
+ANSWER:
+- First, check the Kubernetes Service.
+
+  kubectl get svc -n <namespace>
+
+- Confirm that Service Type is LoadBalancer.
+
+- Check whether a public IP has been assigned.
+
+- Describe the Service.
+
+  kubectl describe svc <service-name> -n <namespace>
+
+STEP 1: CHECK POD HEALTH
+
+  kubectl get pods -n <namespace>
+
+- Ensure application Pods are Ready.
+
+STEP 2: CHECK SERVICE ENDPOINTS
+
+  kubectl get endpoints <service-name> -n <namespace>
+
+- Verify that healthy backend Pod IPs are available.
+
+STEP 3: CHECK PORT MAPPING
+
+- Verify:
+  Service Port.
+  Target Port.
+  Container Port.
+
+- Ensure the Service forwards traffic to the correct application port.
+
+STEP 4: CHECK AZURE LOAD BALANCER
+
+- Verify frontend Public IP.
+- Check backend pool.
+- Check health probe status.
+- Verify that backend nodes are healthy.
+
+STEP 5: CHECK NSG
+
+- Verify inbound traffic rules.
+- Allow the required application port.
+- Check whether required Load Balancer health probe traffic is allowed.
+
+STEP 6: CHECK FIREWALL AND ROUTING
+
+- Check Azure Firewall.
+- Check UDR.
+- Verify that inbound and return traffic follows the correct path.
+
+STEP 7: CHECK DNS
+
+- Verify whether the application hostname resolves to the correct Public IP.
+
+COMMON REASONS:
+1. Public IP not assigned.
+2. Pod not Ready.
+3. Service selector mismatch.
+4. Incorrect targetPort.
+5. Load Balancer health probe failure.
+6. NSG blocking inbound traffic.
+7. Incorrect DNS record.
+8. Firewall or routing issue.
+
+RESOLUTION:
+- Correct Service configuration.
+- Fix Pod readiness.
+- Correct Load Balancer health probes.
+- Allow required NSG traffic.
+- Fix Firewall and routing.
+- Update DNS records.
+
+IMPORTANT:
+If the Service uses externalTrafficPolicy: Local, traffic is forwarded only through
+nodes that have local ready endpoints. Verify the related health probe and traffic behavior.
+
+PREVENTION:
+- Monitor Load Balancer health.
+- Use readiness probes.
+- Validate public IP and DNS configuration.
+- Monitor application availability externally.
+
+
+Q39. YOUR AKS CLUSTER HAS AN NSG ALLOWING THE REQUIRED TRAFFIC,
+     BUT APPLICATION CONNECTIVITY IS STILL FAILING.
+     WHAT OTHER COMPONENTS COULD BLOCK THE TRAFFIC?
+
+ANSWER:
+- An NSG allowing traffic does not guarantee successful end-to-end connectivity.
+- Multiple other Azure and Kubernetes components can affect the traffic path.
+
+INVESTIGATION:
+
+1. USER DEFINED ROUTE:
+   - Check whether traffic is following the correct route.
+   - Verify the next-hop type.
+   - Check for incorrect default routes.
+
+2. AZURE FIREWALL:
+   - Check Network Rules.
+   - Check Application Rules.
+   - Check Firewall Logs.
+
+3. NETWORK VIRTUAL APPLIANCE:
+   - Check whether a third-party Firewall or NVA is blocking traffic.
+
+4. VNET PEERING:
+   - Check peering status.
+   - Check address-space overlap.
+   - Remember that VNet Peering is not transitive.
+
+5. NETWORK POLICY:
+   - Check whether Kubernetes NetworkPolicy is blocking Pod ingress or egress.
+
+6. DNS:
+   - Verify whether the destination hostname resolves correctly.
+   - Check CoreDNS and Private DNS.
+
+7. LOAD BALANCER:
+   - Check backend health.
+   - Check health probe configuration.
+   - Verify frontend and backend port mapping.
+
+8. APPLICATION:
+   - Check whether the application is listening on the expected port.
+   - Check whether it is bound to 0.0.0.0 instead of localhost only.
+
+9. PRIVATE ENDPOINT:
+   - Check Private Endpoint approval.
+   - Verify DNS and network connectivity.
+
+10. DESTINATION FIREWALL:
+    - Check Azure PaaS firewall settings.
+    - Check the destination server's operating system firewall.
+
+11. RETURN ROUTING:
+    - Verify whether response traffic follows a valid return path.
+    - Check for asymmetric routing.
+
+12. AUTHENTICATION:
+    - Network connectivity may work, but application authentication or authorization
+      can still reject the request.
+
+RESOLUTION:
+- Identify the exact failing layer.
+- Correct the associated route, Firewall, DNS, NetworkPolicy or application configuration.
+- Test connectivity after every change.
+
+IMPORTANT:
+A successful NSG check does not mean the entire network path is working.
+
+PREVENTION:
+- Follow a layered network troubleshooting approach.
+- Maintain centralized Firewall logging.
+- Monitor Network Watcher and Azure network connectivity.
+- Validate both forward and return traffic paths.
+
+
+Q40. YOUR AKS CLUSTER IS CONNECTED TO AN ON-PREMISES DATA CENTER THROUGH EXPRESSROUTE.
+     PODS CANNOT COMMUNICATE WITH ON-PREMISES APPLICATIONS.
+     HOW WILL YOU TROUBLESHOOT THE COMPLETE NETWORK PATH?
+
+ANSWER:
+- First, identify the AKS networking model.
+
+  az aks show \
+    --resource-group <rg> \
+    --name <aks-name> \
+    --query networkProfile
+
+- Check whether the cluster uses:
+  Azure CNI Flat.
+  Azure CNI Overlay.
+  Kubenet.
+
+- Identify the source Pod, destination application IP and required port.
+
+STEP 1: CHECK POD CONNECTIVITY
+
+  kubectl get pods -A -o wide
+
+- Execute into the source Pod.
+
+  kubectl exec -it <pod-name> -n <namespace> -- sh
+
+- Check DNS resolution.
+
+  nslookup <on-prem-hostname>
+
+- Test connectivity.
+
+  nc -zv <on-prem-private-ip> <port>
+
+STEP 2: CHECK AKS VNET
+
+- Verify AKS node subnet.
+- Check subnet NSG.
+- Check UDR.
+- Check effective routes.
+- Identify whether traffic is routed through the Hub or Gateway.
+
+STEP 3: CHECK HUB AND SPOKE CONNECTIVITY
+
+- Verify VNet Peering.
+- Check Hub-and-Spoke routing.
+- Verify whether Azure Firewall or NVA is in the traffic path.
+- Check Firewall logs.
+- Verify that traffic is permitted.
+
+STEP 4: CHECK EXPRESSROUTE
+
+- Verify ExpressRoute circuit status.
+- Check private peering status.
+- Check BGP session status.
+- Verify that on-premises network prefixes are advertised.
+- Verify that Azure VNet prefixes are being learned by on-premises routers.
+
+STEP 5: CHECK ROUTE TABLES
+
+- Check effective routes on AKS node NICs.
+- Verify routes toward on-premises prefixes.
+- Check whether the next hop is the correct Virtual Network Gateway or NVA.
+
+STEP 6: CHECK ON-PREMISES NETWORK
+
+- Verify on-premises routing tables.
+- Check whether the on-premises router has routes toward Azure.
+- Check whether traffic is permitted through the on-premises Firewall.
+- Verify the return path.
+
+STEP 7: CHECK NETWORK MODEL-SPECIFIC BEHAVIOR
+
+AZURE CNI FLAT:
+- Pods use VNet-routable IP addresses.
+- Verify that the Pod address range is reachable from on-premises.
+- Check the required route advertisement and return routing.
+
+AZURE CNI OVERLAY:
+- Outbound Pod traffic is translated to the worker node IP.
+- Verify that on-premises networks can reach the node subnet.
+- Do not expect direct inbound access to overlay Pod IPs.
+
+KUBENET:
+- Pods use a separate Pod CIDR.
+- Outbound external traffic is generally translated to the node IP.
+- Verify node routing, UDR and network forwarding configuration.
+
+COMMON REASONS:
+1. ExpressRoute circuit disconnected.
+2. BGP routes not advertised.
+3. Missing on-premises routes.
+4. Incorrect UDR.
+5. VNet Peering configuration issue.
+6. Azure Firewall blocking traffic.
+7. NSG restrictions.
+8. CIDR overlap.
+9. Incorrect return routing.
+10. DNS resolution failure.
+11. Network model not supporting the expected direct Pod IP connectivity.
+
+RESOLUTION:
+- Restore ExpressRoute connectivity.
+- Correct BGP route advertisements.
+- Fix UDR and VNet Peering.
+- Allow traffic through Azure Firewall and on-premises Firewall.
+- Correct DNS.
+- Configure routing according to the AKS network model.
+- Validate both forward and return paths.
+
+IMPORTANT:
+Always distinguish between:
+1. Pod-to-on-premises outbound communication.
+2. On-premises-to-Pod direct inbound communication.
+
+These are not necessarily supported through the same network path,
+especially when using Azure CNI Overlay.
+
+PREVENTION:
+- Maintain non-overlapping network CIDRs.
+- Monitor ExpressRoute and BGP.
+- Maintain centralized routing documentation.
+- Configure Firewall diagnostics.
+- Perform regular end-to-end connectivity testing.
+
+
+================================================================================================================
+                      IMPORTANT NETWORK TROUBLESHOOTING COMMANDS
+================================================================================================================
+
+1. CHECK AKS NETWORK PROFILE:
+
+   az aks show -g <rg> -n <aks-name> --query networkProfile
+
+2. CHECK POD IP ADDRESSES:
+
+   kubectl get pods -A -o wide
+
+3. CHECK NODE IP ADDRESSES:
+
+   kubectl get nodes -o wide
+
+4. CHECK SERVICE:
+
+   kubectl get svc -A
+
+5. CHECK SERVICE ENDPOINTS:
+
+   kubectl get endpoints -A
+
+6. CHECK ENDPOINT SLICES:
+
+   kubectl get endpointslices -A
+
+7. CHECK INGRESS:
+
+   kubectl get ingress -A
+
+8. EXECUTE INTO POD:
+
+   kubectl exec -it <pod-name> -n <namespace> -- sh
+
+9. TEST DNS:
+
+   nslookup <hostname>
+
+10. TEST TCP CONNECTIVITY:
+
+    nc -zv <destination-ip> <port>
+
+11. TEST HTTP CONNECTIVITY:
+
+    curl -v http://<hostname>:<port>
+
+12. CHECK COREDNS:
+
+    kubectl get pods -n kube-system -l k8s-app=kube-dns
+
+13. CHECK COREDNS LOGS:
+
+    kubectl logs -n kube-system -l k8s-app=kube-dns
+
+14. CHECK ROUTE TABLE:
+
+    az network route-table route list \
+      -g <rg> \
+      --route-table-name <route-table-name> \
+      -o table
+
+15. CHECK VNET PEERING:
+
+    az network vnet peering list \
+      -g <rg> \
+      --vnet-name <vnet-name> \
+      -o table
+
+16. CHECK PRIVATE DNS RECORDS:
+
+    az network private-dns record-set list \
+      -g <rg> \
+      -z <private-dns-zone-name> \
+      -o table
+
+17. CHECK PRIVATE ENDPOINT:
+
+    az network private-endpoint show \
+      -g <rg> \
+      -n <private-endpoint-name>
+
+18. CHECK AKS PRIVATE CLUSTER:
+
+    az aks show \
+      -g <rg> \
+      -n <aks-name> \
+      --query apiServerAccessProfile
+
+19. CHECK AZURE FIREWALL:
+
+    Azure Portal → Firewall → Monitoring → Logs / Metrics
+
+20. CHECK EFFECTIVE ROUTES:
+
+    Azure Portal → Network Interface → Effective Routes
+
+21. CHECK EFFECTIVE SECURITY RULES:
+
+    Azure Portal → Network Interface → Effective Security Rules
+
+
+================================================================================================================
+                   MOST IMPORTANT NETWORKING CONCEPTS
+================================================================================================================
+
+1. AZURE CNI:
+   Provides Pod networking integrated with Azure Virtual Network.
+
+2. AZURE CNI OVERLAY:
+   Pods use a separate CIDR. External traffic is SNATed to the node IP.
+
+3. KUBENET:
+   Nodes receive VNet IPs, while Pods use a separate CIDR and routing is
+   managed through UDR and IP forwarding.
+
+4. PRIVATE CLUSTER:
+   Kubernetes API Server is privately accessible through its private network path.
+
+5. PRIVATE ENDPOINT:
+   Provides a private IP for accessing supported Azure PaaS services.
+
+6. PRIVATE DNS ZONE:
+   Resolves Azure PaaS private endpoint hostnames to private IP addresses.
+
+7. COREDNS:
+   Provides DNS service discovery inside Kubernetes.
+
+8. INTERNAL LOAD BALANCER:
+   Exposes an application using a private frontend IP.
+
+9. PUBLIC LOAD BALANCER:
+   Exposes an application using a public frontend IP.
+
+10. UDR:
+    Controls traffic routing using custom routes.
+
+11. NSG:
+    Controls inbound and outbound network traffic.
+
+12. AZURE FIREWALL:
+    Provides centralized network traffic filtering and egress control.
+
+13. VNET PEERING:
+    Connects two Azure Virtual Networks privately.
+
+14. VPN GATEWAY:
+    Provides encrypted connectivity between Azure and external networks.
+
+15. EXPRESSROUTE:
+    Provides private connectivity between on-premises infrastructure and Azure.
+
+16. BGP:
+    Exchanges network routes between connected networks.
+
+17. SNAT:
+    Translates the source IP address of outgoing traffic.
+
+18. CIDR OVERLAP:
+    Occurs when two networks use overlapping IP address ranges and can cause
+    routing conflicts.
+
+19. EFFECTIVE ROUTES:
+    Shows the routes actually applied to a network interface.
+
+20. RETURN ROUTING:
+    Ensures response traffic can reach the original source through a valid path.
+
+
+================================================================================================================
+END OF SECTION 3
+================================================================================================================

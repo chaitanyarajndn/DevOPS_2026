@@ -1,0 +1,224 @@
+
+
+07. AKS DEPLOYMENT & CI/CD
+======================================================================
+1. UNDERSTAND THE COMPLETE DEPLOYMENT FLOW
+======================================================================
+CI/CD = Continuous Integration / Continuous Delivery (or Deployment).
+- CI: Code changes are built, tested and packaged into a deployable artifact.
+- CD: The artifact is released and deployed to the target environment.
+- In AKS, the deployable application artifact is commonly a container image stored in ACR.
+- Kubernetes manifests or Helm charts define how that image should run inside AKS.
+
+ICMS REAL-WORLD FLOW:
+Developer → Git Repository → CI Pipeline → Build/Test → Container Image → ACR
+                                                            |
+                                                            v
+Platform Team provides Helm Chart / Deployment Configuration
+                                                            |
+                                                            v
+CD Pipeline → Authenticate to Azure → Connect to AKS → Deploy Helm Chart
+                                                            |
+                                                            v
+                                                Kubernetes API Server
+                                                            |
+                                                            v
+                                                  AKS Deployment
+                                                            |
+                                                            v
+                                                  Application Pods
+
+INFRASTRUCTURE ENGINEER'S ROLE:
+- Ensure AKS, ACR, networking and identity permissions are ready.
+- Maintain deployment connectivity and pipeline access.
+- Execute or support deployment using platform-provided artifacts.
+- Validate rollout, application availability and rollback readiness.
+----------------------------------------------------------------------
+2. CI PIPELINE vs CD PIPELINE
+----------------------------------------------------------------------
+CI PIPELINE:
+- Triggered by code changes or pull requests.
+- Checks out source code, builds application and runs tests.
+- Builds a container image and pushes it to ACR.
+- Tags images with a unique version or build number.
+
+CD PIPELINE:
+- Takes an approved image version and deployment configuration.
+- Authenticates to Azure and obtains AKS access.
+- Deploys Kubernetes manifests or Helm charts.
+- Checks deployment status and rollout health.
+- Can include manual approval before production deployment.
+
+EXAMPLE:
+CI → Build ICMS Backend → Test → Image v1.5 → Push to ACR
+CD → Approval → AKS Deployment → Verify Pods → Release
+
+IMPORTANT:
+CI and CD can exist in separate pipelines or stages of one pipeline.
+----------------------------------------------------------------------
+3. HOW PIPELINE CONNECTS TO AKS
+----------------------------------------------------------------------
+The pipeline runner/agent executes deployment commands and communicates with AKS.
+
+REQUIRED COMPONENTS:
+- Pipeline Agent/Runner: Executes pipeline jobs and commands.
+- Azure Authentication: Service Principal or Managed Identity using supported authentication; workload federation/OIDC is preferred where supported.
+- AKS Access: Required Azure permissions to retrieve credentials and Kubernetes authorization permissions to deploy resources.
+- kubectl: Command-line tool to communicate with Kubernetes API Server.
+- Helm: Package manager used to install or upgrade Helm charts.
+
+FLOW:
+Pipeline Agent
+      |
+      v
+Azure Authentication (Service Connection / Federated Identity)
+      |
+      v
+AKS Credentials / Cluster Context
+      |
+      v
+kubectl / Helm
+      |
+      v
+Kubernetes API Server
+      |
+      v
+AKS Resources
+
+IMPORTANT:
+- Azure Service Connection authenticates the pipeline to Azure.
+- AKS authorization decides what Kubernetes operations the pipeline can perform.
+- Successful Azure login alone does not guarantee permission to deploy into AKS.
+- Private AKS clusters require network connectivity from the pipeline agent to the private API Server endpoint.
+----------------------------------------------------------------------
+4. DEPLOYMENT METHODS – MANIFESTS vs HELM
+----------------------------------------------------------------------
+A. KUBERNETES MANIFESTS:
+- YAML files describing Kubernetes resources such as Deployment, Service and ConfigMap.
+- Deployed using kubectl apply or supported pipeline tasks.
+- Example: kubectl apply -f deployment.yaml
+
+B. HELM:
+- Helm packages Kubernetes resources into reusable charts.
+- Chart contains templates and default configuration.
+- values.yaml provides environment-specific configuration.
+- Pipeline supplies image tag and other required overrides.
+- Common commands:
+  helm upgrade --install icms-backend ./charts/backend -n icms-prod --create-namespace
+  helm list -n icms-prod
+  helm status icms-backend -n icms-prod
+
+COMPARISON:
+Manifest → Direct Kubernetes YAML resource definitions.
+Helm     → Reusable chart containing templates + configurable values.
+
+ICMS SCENARIO:
+- Platform team maintains Helm charts.
+- Application team provides approved container image versions.
+- DevOps pipeline consumes the chart and image version to deploy into AKS.
+- You do not need to create or maintain the Helm chart if that responsibility belongs to the platform team.
+----------------------------------------------------------------------
+5. ENVIRONMENTS, APPROVALS AND RELEASE CONTROL
+----------------------------------------------------------------------
+Typical enterprise flow:
+FEATURE / DEVELOPMENT → DEV → QA → UAT → PRODUCTION
+
+- Development deployment: Usually automated after successful CI.
+- QA/UAT: Deploy approved image and perform testing.
+- Production: Use controlled approval gates and release permissions.
+- Use the same tested image version across environments wherever possible; change environment-specific configuration separately.
+- Restrict production deployment permissions to authorized teams.
+- Maintain deployment history, image tags and release records.
+
+EXAMPLE:
+Build Image v1.5 → Deploy DEV → Validate → Deploy QA → Approval → Deploy PROD
+
+IMPORTANT:
+- Approval controls WHEN a deployment can proceed.
+- RBAC controls WHAT the pipeline identity can do.
+- These are two different controls.
+----------------------------------------------------------------------
+6. ROLLOUT, VALIDATION AND ROLLBACK
+----------------------------------------------------------------------
+After deployment, verify whether Kubernetes successfully updated the application.
+
+USEFUL COMMANDS:
+kubectl get deployments -n <namespace>
+kubectl rollout status deployment/<deployment-name> -n <namespace>
+kubectl get pods -n <namespace>
+kubectl describe pod <pod-name> -n <namespace>
+kubectl get events -n <namespace> --sort-by=.metadata.creationTimestamp
+
+ROLLBACK:
+- If the new application version causes problems, revert to a previous Deployment revision.
+- Kubernetes Deployment maintains rollout revision history subject to its revision-history configuration.
+
+COMMANDS:
+kubectl rollout history deployment/<deployment-name> -n <namespace>
+kubectl rollout undo deployment/<deployment-name> -n <namespace>
+kubectl rollout undo deployment/<deployment-name> --to-revision=2 -n <namespace>
+
+IMPORTANT:
+- Rollback of a Kubernetes Deployment reverts its Pod template to a previous revision.
+- It does not automatically restore database changes, external configuration or other independent resources.
+- Always validate application compatibility before rollback.
+
+----------------------------------------------------------------------
+7. COMMON DEPLOYMENT FAILURES + TROUBLESHOOTING
+----------------------------------------------------------------------
+PIPELINE AUTHENTICATION FAILURE:
+- Check Azure Service Connection, federated credentials or Service Principal permissions.
+
+AKS ACCESS FAILURE:
+- Check kubeconfig retrieval permissions, Kubernetes authorization and API Server connectivity.
+
+IMAGE PULL FAILURE:
+- Check ACR image name/tag, kubelet identity, registry permissions and private network connectivity.
+
+HELM DEPLOYMENT FAILURE:
+- Check chart path, values.yaml, namespace, release name and Helm error output.
+
+POD NOT STARTING:
+- Check kubectl describe pod, Pod Events, image pull status, resource requests and scheduling constraints.
+
+ROLLOUT NOT COMPLETING:
+- Check readiness/liveness probes, Pod status, replica availability and application logs.
+
+USEFUL COMMANDS:
+kubectl get pods -A
+kubectl get deployments -A
+kubectl describe pod <pod-name> -n <namespace>
+kubectl logs <pod-name> -n <namespace>
+kubectl rollout status deployment/<name> -n <namespace>
+helm list -A
+helm status <release-name> -n <namespace>
+helm history <release-name> -n <namespace>
+
+======================================================================
+INTERVIEW QUESTIONS – QUICK REVISION
+======================================================================
+Q1. What is CI/CD?
+    → CI builds and tests changes; CD delivers approved artifacts to environments.
+
+Q2. What does a pipeline need to deploy to AKS?
+    → Azure authentication, AKS connectivity, Kubernetes authorization and deployment tools.
+
+Q3. Difference between kubectl and Helm?
+    → kubectl manages Kubernetes resources; Helm manages application deployments through reusable charts.
+
+Q4. What is an Azure Service Connection?
+    → It provides a configured authentication mechanism for a pipeline to access Azure resources.
+
+Q5. Does Azure login automatically provide AKS deployment permission?
+    → No. AKS authorization must also allow the required Kubernetes operations.
+
+Q6. How do you verify a deployment?
+    → Check Deployment status, Pod readiness, rollout status and application health.
+
+Q7. How do you roll back a failed deployment?
+    → Use kubectl rollout undo or redeploy a previously approved Helm release configuration.
+
+Q8. What is the difference between image and Helm chart?
+    → Image contains the application and runtime; Helm chart defines how Kubernetes should deploy and configure it.
+======================================================================
+```

@@ -1,0 +1,712 @@
+
+Option 1: IaaS Setup (PostgreSQL on a Linux VM with Public IP)
+This approach installs and manages PostgreSQL on an Ubuntu/Debian Linux VM (e.g., Azure VM, AWS EC2, or GCP Compute Engine) with a public IP address.
+
+Step 1: Configure Network Security / Firewall
+Ensure the VM's Network Security Group (NSG) or firewall allows inbound traffic on PostgreSQL's port:
+
+Port: 5432
+Protocol: TCP
+Source: Your local workstation's Public IP (recommended for security) or 0.0.0.0/0 (if access is needed from any IP).
+Step 2: Install PostgreSQL on the VM
+SSH into your Linux VM and run:
+
+# Update package list
+sudo apt update && sudo apt upgrade -y
+
+# Install PostgreSQL and contrib package
+sudo apt install -y postgresql postgresql-contrib
+
+# Verify service is running
+sudo systemctl status postgresql
+Step 3: Configure PostgreSQL for Remote Connections
+By default, PostgreSQL only listens on localhost (127.0.0.1). You must allow it to listen on all network interfaces.
+
+Edit postgresql.conf:
+
+sudo nano /etc/postgresql/*/main/postgresql.conf
+Find listen_addresses and change it to:
+
+listen_addresses = '*'
+Edit pg_hba.conf to allow remote client authentication:
+
+sudo nano /etc/postgresql/*/main/pg_hba.conf
+Scroll to the end and add the following entry:
+
+# Allow remote password connections from any IP (or restrict to your specific client IP)
+host    all             all             0.0.0.0/0               scram-sha-256
+Restart PostgreSQL to apply changes:
+
+sudo systemctl restart postgresql
+Step 4: Set the postgres User Password
+Set a password for the default database administrator:
+
+sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'YourStrongPasswordHere';"
+
+Step 5: Connect via pgAdmin 4 (IaaS)
+Launch pgAdmin 4 on your local machine.
+In the Browser tree, right-click Servers > Register > Server....
+Under the General tab:
+Name: NextOps-IaaS-VM
+Under the Connection tab:
+Host name/address: <VM_PUBLIC_IP>
+Port: 5432
+Maintenance database: postgres
+Username: postgres
+Password: YourStrongPasswordHere (Check Save password if desired)
+Click Save.
+
+
+Step 6: Create Database & Execute SQL Scripts (IaaS)
+In pgAdmin, expand the connected server NextOps-IaaS-VM.
+Right-click Databases > Create > Database....
+In the dialog, set Database: nextops and click Save.
+Expand Databases, right-click nextops, and select Query Tool.
+Run Script 1 (01-extensions.sql):
+Open file 01-extensions.sql (or paste its content):
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+Click Execute / Run (F5).
+Run Script 2 (02-telemetry.sql):
+Open file 02-telemetry.sql (or paste its content).
+Click Execute / Run (F5).
+Expand nextops > Schemas > public > Tables to verify telemetry and alarms are created.
+(Optional) You can also run these directly on the VM via command line:
+
+sudo -u postgres psql -c "CREATE DATABASE nextops;"
+sudo -u postgres psql -d nextops -f /path/to/01-extensions.sql
+sudo -u postgres psql -d nextops -f /path/to/02-telemetry.sql
+
+
+
+
+sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'Itn_135abcde';"
+
+
+
+# ==========================================
+# PostgreSQL 18 Installation on Ubuntu
+# Official PostgreSQL (PGDG) Repository
+# ==========================================
+
+# 1. Update Ubuntu packages
+sudo apt update && sudo apt upgrade -y
+
+# 2. Install prerequisites
+sudo apt install -y postgresql-common ca-certificates
+
+# 3. Add official PostgreSQL repository
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+
+# 4. Update package list after adding repository
+sudo apt update
+
+# 5. Install PostgreSQL 18 server and client
+sudo apt install -y postgresql-18 postgresql-client-18
+
+# 6. Enable PostgreSQL service at system boot
+sudo systemctl enable postgresql
+
+# 7. Start PostgreSQL service
+sudo systemctl start postgresql
+
+# 8. Check PostgreSQL service status
+sudo systemctl status postgresql
+
+# 9. Check installed PostgreSQL version
+psql --version
+
+# 10. Check PostgreSQL cluster status and port
+sudo pg_lsclusters
+
+# 11. Switch to PostgreSQL system user
+sudo -i -u postgres
+
+# 12. Connect to PostgreSQL CLI
+psql
+
+# 13. Check PostgreSQL server version (run inside psql)
+SELECT version();
+
+# 14. Exit PostgreSQL CLI
+\q
+
+# 15. Exit postgres system user
+exit
+
+# ==========================================
+# PostgreSQL Service Management Commands
+# ==========================================
+
+# Start PostgreSQL
+sudo systemctl start postgresql
+
+# Stop PostgreSQL
+sudo systemctl stop postgresql
+
+# Restart PostgreSQL
+sudo systemctl restart postgresql
+
+# Reload PostgreSQL configuration
+sudo systemctl reload postgresql
+
+# Check PostgreSQL status
+sudo systemctl status postgresql
+
+# Enable PostgreSQL at boot
+sudo systemctl enable postgresql
+
+# Disable PostgreSQL at boot
+sudo systemctl disable postgresql
+
+# ==========================================
+# PostgreSQL Cluster Commands
+# ==========================================
+
+# List PostgreSQL clusters
+sudo pg_lsclusters
+
+# Start PostgreSQL 18 main cluster
+sudo pg_ctlcluster 18 main start
+
+# Stop PostgreSQL 18 main cluster
+sudo pg_ctlcluster 18 main stop
+
+# Restart PostgreSQL 18 main cluster
+sudo pg_ctlcluster 18 main restart
+
+# Check listening port
+sudo ss -lntp | grep 5432
+
+# ==========================================
+# Default PostgreSQL Details
+# ==========================================
+
+# PostgreSQL Version : 18
+# Default Port       : 5432
+# Default User      : postgres
+# Default Config    : /etc/postgresql/18/main/postgresql.conf
+# Client Auth Config: /etc/postgresql/18/main/pg_hba.conf
+# Data Directory     : /var/lib/postgresql/18/main
+
+
+
+
+
+
+-- =========================================================
+-- POSTGRESQL BASIC SQL COMMANDS
+-- CREATE, INSERT, SELECT, UPDATE, DELETE, ALTER, DROP
+-- =========================================================
+
+
+-- =========================================================
+-- 1. CREATE DATABASE
+-- Purpose: Create a new database
+-- =========================================================
+
+CREATE DATABASE company_db;
+
+
+
+-- ==========================================
+-- LIST ALL DATABASES
+-- ==========================================
+
+-- Display all databases
+\l
+
+-- Alternative command
+\list
+
+
+-- ==========================================
+-- CONNECT TO A DATABASE
+-- ==========================================
+
+-- Connect to a specific database
+\c company_db
+
+
+-- ==========================================
+-- SHOW CURRENT DATABASE
+-- ==========================================
+
+SELECT current_database();
+
+
+-- ==========================================
+-- SHOW CURRENT USER
+-- ==========================================
+
+SELECT current_user;
+
+
+-- ==========================================
+-- LIST ALL TABLES IN CURRENT DATABASE
+-- ==========================================
+
+\dt
+
+q to exit
+
+-- ==========================================
+-- LIST TABLES FROM ALL SCHEMAS
+-- ==========================================
+
+\dt *.*
+
+q to exit
+
+-- ==========================================
+-- SHOW TABLE STRUCTURE
+-- ==========================================
+
+\d employees
+
+
+-- ==========================================
+-- SHOW DETAILED TABLE STRUCTURE
+-- ==========================================
+
+\d+ employees
+
+
+-- ==========================================
+-- LIST ALL USERS / ROLES
+-- ==========================================
+
+\du
+
+
+-- ==========================================
+-- LIST ALL DATABASES WITH DETAILS
+-- ==========================================
+
+SELECT datname FROM pg_database;
+
+
+-- ==========================================
+-- LIST DATABASES WITH OWNER
+-- ==========================================
+
+SELECT datname, pg_catalog.pg_get_userbyid(datdba) AS owner
+FROM pg_database;
+
+
+-- ==========================================
+-- CREATE DATABASE
+-- ==========================================
+
+CREATE DATABASE test_db;
+
+
+-- ==========================================
+-- DELETE DATABASE
+-- ==========================================
+
+DROP DATABASE test_db;
+
+-- =========================================================
+-- 2. CONNECT TO DATABASE
+-- Purpose: Connect to the created database
+-- Command: Run inside PostgreSQL CLI (psql)
+-- =========================================================
+
+\c company_db
+
+
+-- =========================================================
+-- 3. CREATE TABLE
+-- Purpose: Create a table with columns and datatypes
+-- =========================================================
+
+CREATE TABLE employees (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(100) NOT NULL,
+    department VARCHAR(100),
+    salary NUMERIC(10,2),
+    city VARCHAR(100),
+    joining_date DATE
+);
+
+
+-- =========================================================
+-- 4. INSERT SINGLE RECORD
+-- Purpose: Insert one record into the table
+-- =========================================================
+
+INSERT INTO employees (name, department, salary, city, joining_date)
+VALUES ('Rahul', 'DevOps', 60000, 'Delhi', '2025-01-10');
+
+
+-- =========================================================
+-- 5. INSERT MULTIPLE RECORDS
+-- Purpose: Insert multiple records in a single query
+-- =========================================================
+
+INSERT INTO employees (name, department, salary, city, joining_date)
+VALUES
+('Amit', 'Cloud', 65000, 'Noida', '2025-02-15'),
+('Neha', 'HR', 45000, 'Delhi', '2025-03-01'),
+('Rohit', 'DevOps', 70000, 'Gurgaon', '2025-04-10'),
+('Priya', 'Database', 55000, 'Noida', '2025-05-20'),
+('Karan', 'Networking', 50000, 'Mumbai', '2025-06-15');
+
+
+-- =========================================================
+-- 6. SELECT ALL RECORDS
+-- Purpose: Display all records and columns
+-- =========================================================
+
+SELECT * FROM employees;
+
+
+-- =========================================================
+-- 7. SELECT SPECIFIC COLUMNS
+-- Purpose: Display only selected columns
+-- =========================================================
+
+SELECT name, department, salary FROM employees;
+
+
+-- =========================================================
+-- 8. SELECT WITH WHERE CONDITION
+-- Purpose: Fetch records matching a condition
+-- =========================================================
+
+SELECT * FROM employees
+WHERE department = 'DevOps';
+
+
+-- =========================================================
+-- 9. SELECT WITH COMPARISON OPERATORS
+-- Purpose: Fetch records based on salary
+-- =========================================================
+
+SELECT * FROM employees
+WHERE salary > 50000;
+
+
+SELECT * FROM employees
+WHERE salary < 60000;
+
+
+SELECT * FROM employees
+WHERE salary >= 60000;
+
+
+SELECT * FROM employees
+WHERE salary <= 50000;
+
+
+-- =========================================================
+-- 10. SELECT WITH AND / OR
+-- Purpose: Filter records using multiple conditions
+-- =========================================================
+
+SELECT * FROM employees
+WHERE department = 'DevOps' AND salary > 60000;
+
+
+SELECT * FROM employees
+WHERE city = 'Delhi' OR city = 'Noida';
+
+
+-- =========================================================
+-- 11. ORDER BY
+-- Purpose: Sort records
+-- =========================================================
+
+-- Highest salary first
+SELECT * FROM employees
+ORDER BY salary DESC;
+
+-- Lowest salary first
+SELECT * FROM employees
+ORDER BY salary ASC;
+
+
+-- =========================================================
+-- 12. LIMIT
+-- Purpose: Display limited records
+-- =========================================================
+
+SELECT * FROM employees
+LIMIT 3;
+
+
+-- =========================================================
+-- 13. UPDATE SINGLE COLUMN
+-- Purpose: Update the salary of a specific employee
+-- =========================================================
+
+UPDATE employees
+SET salary = 75000
+WHERE id = 1;
+
+
+-- =========================================================
+-- 14. UPDATE MULTIPLE COLUMNS
+-- Purpose: Modify multiple columns in a single query
+-- =========================================================
+
+UPDATE employees
+SET department = 'Cloud Engineering',
+    city = 'Noida'
+WHERE id = 1;
+
+
+-- =========================================================
+-- 15. UPDATE RECORDS USING CONDITION
+-- Purpose: Update salaries for a particular department
+-- =========================================================
+
+UPDATE employees
+SET salary = salary + 5000
+WHERE department = 'DevOps';
+
+
+-- =========================================================
+-- 16. DELETE SINGLE RECORD
+-- Purpose: Delete a specific record using ID
+-- =========================================================
+
+DELETE FROM employees
+WHERE id = 3;
+
+
+-- =========================================================
+-- 17. DELETE RECORD USING CONDITION
+-- Purpose: Delete employees belonging to a specific department
+-- =========================================================
+
+DELETE FROM employees
+WHERE department = 'HR';
+
+
+-- =========================================================
+-- 18. ADD NEW COLUMN
+-- Purpose: Add a new column to an existing table
+-- =========================================================
+
+ALTER TABLE employees
+ADD COLUMN email VARCHAR(150);
+
+
+-- =========================================================
+-- 19. ADD COLUMN WITH DEFAULT VALUE
+-- Purpose: Add a column with a default value
+-- =========================================================
+
+ALTER TABLE employees
+ADD COLUMN country VARCHAR(100) DEFAULT 'India';
+
+
+-- =========================================================
+-- 20. MODIFY COLUMN DATATYPE
+-- Purpose: Change the datatype of an existing column
+-- =========================================================
+
+ALTER TABLE employees
+ALTER COLUMN name TYPE VARCHAR(200);
+
+
+-- =========================================================
+-- 21. SET DEFAULT VALUE
+-- Purpose: Set a default value for a column
+-- =========================================================
+
+ALTER TABLE employees
+ALTER COLUMN city SET DEFAULT 'Delhi';
+
+
+-- =========================================================
+-- 22. REMOVE DEFAULT VALUE
+-- Purpose: Remove the default value from a column
+-- =========================================================
+
+ALTER TABLE employees
+ALTER COLUMN city DROP DEFAULT;
+
+
+-- =========================================================
+-- 23. SET NOT NULL
+-- Purpose: Prevent a column from storing NULL values
+-- =========================================================
+
+ALTER TABLE employees
+ALTER COLUMN department SET NOT NULL;
+
+
+-- =========================================================
+-- 24. REMOVE NOT NULL
+-- Purpose: Allow NULL values in a column
+-- =========================================================
+
+ALTER TABLE employees
+ALTER COLUMN department DROP NOT NULL;
+
+
+-- =========================================================
+-- 25. RENAME COLUMN
+-- Purpose: Rename an existing column
+-- =========================================================
+
+ALTER TABLE employees
+RENAME COLUMN name TO employee_name;
+
+
+-- =========================================================
+-- 26. RENAME TABLE
+-- Purpose: Rename the existing table
+-- =========================================================
+
+ALTER TABLE employees
+RENAME TO employee_details;
+
+
+-- =========================================================
+-- 27. DROP COLUMN
+-- Purpose: Permanently remove a column from a table
+-- =========================================================
+
+ALTER TABLE employee_details
+DROP COLUMN email;
+
+
+-- =========================================================
+-- 28. COUNT RECORDS
+-- Purpose: Count total records in the table
+-- =========================================================
+
+SELECT COUNT(*) FROM employee_details;
+
+
+-- =========================================================
+-- 29. GROUP BY
+-- Purpose: Count employees department-wise
+-- =========================================================
+
+SELECT department, COUNT(*)
+FROM employee_details
+GROUP BY department;
+
+
+-- =========================================================
+-- 30. AGGREGATE FUNCTIONS
+-- Purpose: Perform calculations on table data
+-- =========================================================
+
+-- Total salary
+SELECT SUM(salary) FROM employee_details;
+
+-- Average salary
+SELECT AVG(salary) FROM employee_details;
+
+-- Highest salary
+SELECT MAX(salary) FROM employee_details;
+
+-- Lowest salary
+SELECT MIN(salary) FROM employee_details;
+
+
+-- =========================================================
+-- 31. LIKE OPERATOR
+-- Purpose: Search records using patterns
+-- =========================================================
+
+-- Names starting with R
+SELECT * FROM employee_details
+WHERE employee_name LIKE 'R%';
+
+-- Names ending with a
+SELECT * FROM employee_details
+WHERE employee_name LIKE '%a';
+
+-- Names containing oh
+SELECT * FROM employee_details
+WHERE employee_name LIKE '%oh%';
+
+
+-- =========================================================
+-- 32. BETWEEN
+-- Purpose: Fetch records within a range
+-- =========================================================
+
+SELECT * FROM employee_details
+WHERE salary BETWEEN 40000 AND 70000;
+
+
+-- =========================================================
+-- 33. IN OPERATOR
+-- Purpose: Match against multiple values
+-- =========================================================
+
+SELECT * FROM employee_details
+WHERE city IN ('Delhi', 'Noida', 'Mumbai');
+
+
+-- =========================================================
+-- 34. IS NULL
+-- Purpose: Find records with NULL values
+-- =========================================================
+
+SELECT * FROM employee_details
+WHERE email IS NULL;
+
+
+-- =========================================================
+-- 35. IS NOT NULL
+-- Purpose: Find records where the value is not NULL
+-- =========================================================
+
+SELECT * FROM employee_details
+WHERE email IS NOT NULL;
+
+
+-- =========================================================
+-- 36. DELETE ALL RECORDS
+-- Purpose: Delete all rows but keep the table structure
+-- =========================================================
+
+DELETE FROM employee_details;
+
+
+-- =========================================================
+-- 37. TRUNCATE TABLE
+-- Purpose: Quickly remove all records from the table
+-- =========================================================
+
+TRUNCATE TABLE employee_details;
+
+
+-- =========================================================
+-- 38. TRUNCATE AND RESET ID
+-- Purpose: Remove records and reset SERIAL sequence
+-- =========================================================
+
+TRUNCATE TABLE employee_details RESTART IDENTITY;
+
+
+-- =========================================================
+-- 39. DROP TABLE
+-- Purpose: Permanently delete table and its structure
+-- =========================================================
+
+DROP TABLE employee_details;
+
+
+-- =========================================================
+-- 40. DROP DATABASE
+-- Purpose: Permanently delete the database
+-- NOTE: Connect to another database before executing
+-- =========================================================
+
+DROP DATABASE company_db;
+
+
+-- =========================================================
+-- END OF POSTGRESQL BASIC SQL COMMANDS
+-- =========================================================
+

@@ -1,0 +1,283 @@
+APACHE2.CONF – MAIN CONFIGURATION FILE
+Location: /etc/apache2/apache2.conf
+
+Purpose:
+- Main configuration file of Apache Web Server.
+- Controls global Apache settings.
+- Loads other configuration files (Modules, Ports, Virtual Hosts, etc.).
+
+------------------------------------------------------------
+1. GLOBAL CONFIGURATION
+------------------------------------------------------------
+
+- ServerRoot
+  - Defines the main Apache configuration directory.
+  - Default: /etc/apache2
+
+- DefaultRuntimeDir
+  - Defines the directory where Apache stores runtime files.
+
+- PidFile
+  - Stores the Process ID (PID) of the running Apache process.
+  - Used to identify and manage the Apache process.
+
+- Timeout
+  - Maximum time Apache waits for certain client requests or responses.
+  - Default: 300 seconds.
+
+------------------------------------------------------------
+2. CONNECTION CONFIGURATION
+------------------------------------------------------------
+
+- KeepAlive
+  - Allows multiple HTTP requests over a single TCP connection.
+  - On = Reuses existing connections instead of creating new ones.
+
+- MaxKeepAliveRequests
+  - Maximum number of requests allowed over one persistent connection.
+  - Default: 100.
+
+- KeepAliveTimeout
+  - How long Apache waits for the next request on an existing connection.
+  - Default: 5 seconds.
+
+------------------------------------------------------------
+3. USER AND GROUP CONFIGURATION
+------------------------------------------------------------
+
+- User
+  - Defines which Linux user Apache workers run as.
+  - Default: www-data
+
+- Group
+  - Defines which Linux group Apache workers run under.
+  - Default: www-data
+
+------------------------------------------------------------
+4. DNS CONFIGURATION
+------------------------------------------------------------
+
+- HostnameLookups
+  - Controls whether Apache performs DNS lookups for client IP addresses.
+  - On = Logs client hostnames.
+  - Off = Logs client IP addresses.
+  - Default: Off.
+
+------------------------------------------------------------
+5. LOG CONFIGURATION
+------------------------------------------------------------
+
+- ErrorLog
+  - Defines the location of Apache error logs.
+  - Path: /var/log/apache2/error.log
+
+- LogLevel
+  - Defines which severity of messages Apache records.
+  - Current: warn
+  - Available levels: debug, info, notice, warn, error, crit, alert, emerg.
+
+- LogFormat
+  - Defines the format/structure of Apache access log entries.
+  - Example: Client IP, request URL, HTTP status code, browser details.
+
+------------------------------------------------------------
+6. MODULE CONFIGURATION
+------------------------------------------------------------
+
+- IncludeOptional mods-enabled/*.load
+  - Loads Apache modules.
+  - Example: mod_ssl, mod_rewrite, mod_proxy.
+
+- IncludeOptional mods-enabled/*.conf
+  - Loads configuration files associated with enabled modules.
+
+NOTE:
+- mods-available = Available Apache modules.
+- mods-enabled = Currently enabled Apache modules.
+- a2enmod = Enable a module.
+- a2dismod = Disable a module.
+
+------------------------------------------------------------
+7. PORT CONFIGURATION
+------------------------------------------------------------
+
+- Include ports.conf
+  - Loads Apache listening port configuration.
+  - Defines which ports Apache listens on.
+  - Common ports: 80 (HTTP), 443 (HTTPS).
+
+------------------------------------------------------------
+8. DIRECTORY ACCESS CONFIGURATION
+------------------------------------------------------------
+
+- <Directory />
+  - Defines access rules for the root filesystem.
+  - Require all denied = Denies access by default.
+
+- <Directory /usr/share>
+  - Allows Apache to access files under /usr/share.
+  - Require all granted = Allows access.
+
+- <Directory /var/www/>
+  - Defines access rules for website files.
+  - Require all granted = Allows access.
+  - Options Indexes FollowSymLinks:
+      Indexes = Allows directory listing when no index file exists.
+      FollowSymLinks = Allows Apache to follow symbolic links.
+
+- AllowOverride
+  - Controls whether .htaccess files can override Apache configuration.
+  - None = Disables overrides through .htaccess.
+
+------------------------------------------------------------
+9. .HTACCESS CONFIGURATION
+------------------------------------------------------------
+
+- AccessFileName
+  - Defines the name of the per-directory configuration file.
+  - Default: .htaccess
+
+- <FilesMatch "^\.ht">
+  - Matches files beginning with .ht.
+  - Require all denied = Prevents web users from accessing .htaccess
+    and .htpasswd files.
+
+------------------------------------------------------------
+10. LOG FORMAT CONFIGURATION
+------------------------------------------------------------
+
+- LogFormat vhost_combined
+  - Defines access log format including virtual host and port.
+
+- LogFormat combined
+  - Defines access log format including:
+    Client IP, timestamp, request, status code, response size,
+    Referer and User-Agent.
+
+- LogFormat common
+  - Basic access log format.
+
+- LogFormat referer
+  - Records the page that referred the visitor to the requested URL.
+
+- LogFormat agent
+  - Records the client's browser/User-Agent information.
+
+------------------------------------------------------------
+11. GENERAL CONFIGURATION FILES
+------------------------------------------------------------
+
+- IncludeOptional conf-enabled/*.conf
+  - Loads additional global Apache configuration files.
+  - Example: Security settings and other custom configurations.
+
+- IncludeOptional sites-enabled/*.conf
+  - Loads enabled Virtual Host configurations.
+  - Defines which websites/domains Apache should serve.
+
+NOTE:
+- sites-available = Available Virtual Host configurations.
+- sites-enabled = Currently enabled Virtual Host configurations.
+- a2ensite = Enable a Virtual Host.
+- a2dissite = Disable a Virtual Host.
+
+------------------------------------------------------------
+12. IMPORTANT FILE STRUCTURE
+------------------------------------------------------------
+
+/etc/apache2/
+│
+├── apache2.conf       → Main Apache configuration
+│
+├── ports.conf         → Listening ports (80, 443)
+│
+├── mods-available/   → Available Apache modules
+├── mods-enabled/     → Enabled Apache modules
+│
+├── conf-available/   → Available global configurations
+├── conf-enabled/     → Enabled global configurations
+│
+├── sites-available/  → Available Virtual Hosts
+├── sites-enabled/    → Enabled Virtual Hosts
+│
+└── envvars            → Apache environment variables
+
+------------------------------------------------------------
+INTERVIEW POINT
+------------------------------------------------------------
+
+apache2.conf = Main configuration file.
+ports.conf   = Listening ports.
+mods-enabled = Enabled modules.
+conf-enabled = Additional global configurations.
+sites-enabled = Enabled Virtual Hosts.
+
+Apache reads apache2.conf, which includes the other configuration
+files to build the complete server configuration.
+
+
+
+APACHE DIRECTORY STRUCTURE COMPARISON
+Ubuntu/Debian vs RHEL/CentOS/Rocky Linux
+================================================================================
+APACHE (Ubuntu/Debian)              | HTTPD (RHEL/CentOS/Rocky Linux)
+================================================================================
+/etc/apache2/                       | /etc/httpd/
+                                    |
+├── apache2.conf                    | ├── conf/httpd.conf
+│   Main configuration file         | │   Main configuration file
+│                                   | │
+├── ports.conf                      | ├── conf.d/
+│   Listening ports (80, 443)       | │   Additional configurations
+│                                   | │
+├── mods-available/                 | ├── conf.modules.d/
+│   Available modules               | │   Module configurations
+│                                   | │
+├── mods-enabled/                   | │
+│   Enabled modules                 | │
+│                                   | │
+├── sites-available/                | ├── conf.d/*.conf
+│   Available Virtual Hosts         | │   Virtual Host configurations
+│                                   | │   (commonly defined here)
+├── sites-enabled/                  | │
+│   Enabled Virtual Hosts           | │
+│                                   | │
+├── conf-available/                 | 
+│   Available global configs        |
+│                                   |
+├── conf-enabled/                   |
+│   Enabled global configs          |
+================================================================================
+LOG DIRECTORY
+================================================================================
+/var/log/apache2/                   | /var/log/httpd/
+  error.log                         |   error_log
+  access.log                        |   access_log
+================================================================================
+DOCUMENT ROOT (DEFAULT)
+================================================================================
+/var/www/html/                      | /var/www/html/
+  Website files                     |   Website files
+================================================================================
+SERVICE NAME
+================================================================================
+apache2                              | httpd
+================================================================================
+
+IMPORTANT DIFFERENCES TO REMEMBER
+================================================================================
+1. Ubuntu/Debian uses apache2.conf; RHEL-based systems use httpd.conf.
+2. Ubuntu has separate sites-available and sites-enabled directories.
+3. RHEL commonly defines Virtual Hosts inside conf.d/*.conf.
+4. Ubuntu uses a2ensite/a2dissite to enable/disable Virtual Hosts.
+5. RHEL commonly enables configurations by adding/removing .conf files
+   in the appropriate configuration directory.
+================================================================================
+
+
+
+
+
+
+
+

@@ -1,0 +1,529 @@
+============================================================
+AZURE VM – MULTIPLE NETWORK INTERFACES (NICs)
+============================================================
+
+1. A VM CAN HAVE MULTIPLE NICs, DEPENDING ON ITS VM SIZE
+------------------------------------------------------------
+
+WHAT DOES IT MEAN?
+
+A VM does not necessarily need to have only one NIC.
+
+Azure allows us to attach multiple NICs to a single VM.
+
+For example:
+
+    VM-APP-01
+       |
+       |--- NIC-01
+       |
+       |--- NIC-02
+       |
+       |--- NIC-03
+
+WHY IS THIS POSSIBLE TECHNICALLY?
+
+Think of a physical computer.
+
+A physical server can have multiple physical network cards.
+Each network card provides a separate network connection.
+
+Similarly, an Azure VM can have multiple virtual NICs.
+
+These virtual NICs are presented to the VM's operating system
+as separate network interfaces.
+
+For example, in Linux:
+
+    NIC-01 = eth0
+    NIC-02 = eth1
+    NIC-03 = eth2
+
+In Windows, they appear as separate network adapters.
+
+REAL-WORLD EXAMPLE:
+
+Suppose we have an application server.
+
+    NIC-01 = Frontend communication
+    NIC-02 = Backend communication
+    NIC-03 = Management communication
+
+This allows us to separate different types of network traffic.
+
+IMPORTANT:
+
+Multiple NICs do not automatically guarantee traffic isolation.
+We still need appropriate NSG rules, routing and OS configuration.
+
+
+2. VM SIZE DETERMINES THE MAXIMUM NUMBER OF NICs
+------------------------------------------------------------
+
+WHAT DOES IT MEAN?
+
+Every Azure VM size has a predefined networking capacity.
+
+For example:
+
+    VM Size: Standard_B2s
+    VM Size: Standard_D4s_v5
+    VM Size: Standard_D8s_v5
+
+Different VM sizes support different maximum numbers of NICs.
+
+WHY IS THERE A LIMIT?
+
+Because a VM size defines its underlying virtual hardware
+and networking capabilities.
+
+A VM has limited networking resources, including:
+
+    - Network interface capacity
+    - Network bandwidth
+    - Network processing capacity
+
+Azure defines the maximum number of NICs supported by
+each VM size.
+
+For example:
+
+    Suppose a VM size supports a maximum of 2 NICs.
+
+    NIC-01 = Allowed
+    NIC-02 = Allowed
+    NIC-03 = Not Allowed
+
+Even if you create NIC-03 separately in Azure,
+you cannot attach it if the VM size has reached its limit.
+
+PRACTICAL SCENARIO:
+
+Your application requires three separate network interfaces.
+
+But your existing VM size supports only two NICs.
+
+WHAT WILL YOU DO?
+
+    1. Check the maximum NIC capacity of the current VM size.
+    2. Identify a suitable VM size supporting three or more NICs.
+    3. Resize the VM if required and supported.
+    4. Attach the additional NIC.
+
+IMPORTANT:
+
+Always check the NIC limit before selecting a VM size.
+
+
+3. ALL NICs MUST BELONG TO THE SAME VNET
+------------------------------------------------------------
+
+WHAT DOES IT MEAN?
+
+Suppose you have two VNets:
+
+    VNET-PROD
+    Address Space: 10.0.0.0/16
+
+    VNET-DEV
+    Address Space: 172.16.0.0/16
+
+Now you have one VM:
+
+    VM-APP-01
+
+Can you attach:
+
+    NIC-01 --> VNET-PROD
+    NIC-02 --> VNET-DEV
+
+NO!
+
+Azure requires all NICs attached to the same VM
+to belong to the same VNet.
+
+WHY IS THIS RESTRICTION THERE?
+
+A VM's network connectivity is managed through its
+virtual networking configuration.
+
+Azure associates the VM's network interfaces with
+a common virtual network environment.
+
+This provides a consistent network configuration
+for the VM.
+
+However, this does not mean all NICs must belong
+to the same subnet.
+
+They can belong to different subnets within the SAME VNet.
+
+EXAMPLE:
+
+    VNET-PROD
+    Address Space: 10.0.0.0/16
+       |
+       |
+       |--- Subnet-Frontend
+       |       |
+       |       |--- NIC-01
+       |             |
+       |             |--- 10.0.1.10
+       |
+       |
+       |--- Subnet-Backend
+       |       |
+       |       |--- NIC-02
+       |             |
+       |             |--- 10.0.2.10
+       |
+       |
+       |--- Subnet-Management
+               |
+               |--- NIC-03
+                     |
+                     |--- 10.0.3.10
+
+
+    VM-APP-01
+       |
+       |--- NIC-01 --> Subnet-Frontend
+       |
+       |--- NIC-02 --> Subnet-Backend
+       |
+       |--- NIC-03 --> Subnet-Management
+
+All three NICs belong to the same VNet.
+
+WHAT IF WE NEED TO COMMUNICATE WITH ANOTHER VNET?
+
+For example:
+
+    VM-APP-01 --> VNET-PROD
+    VM-DB-01  --> VNET-DEV
+
+We can establish connectivity between VNets using:
+
+    - VNet Peering
+    - VPN Gateway
+    - Other appropriate network connectivity solutions
+
+We don't need to attach a NIC from another VNet.
+
+
+4. EACH NIC MUST BE CONNECTED TO A SUBNET
+------------------------------------------------------------
+
+WHAT DOES IT MEAN?
+
+A NIC cannot exist independently without being associated
+with a subnet.
+
+Every NIC must be connected to a subnet within a VNet.
+
+WHY?
+
+A subnet provides an IP address range from which Azure
+assigns a private IP address to the NIC.
+
+For example:
+
+    VNET-PROD
+    Address Space: 10.0.0.0/16
+
+       |
+       |--- Subnet-Frontend
+       |       CIDR: 10.0.1.0/24
+       |
+       |--- Subnet-Backend
+               CIDR: 10.0.2.0/24
+
+
+    VM-APP-01
+
+       |
+       |--- NIC-01
+       |      |
+       |      |--- Connected to Subnet-Frontend
+       |      |--- Private IP: 10.0.1.10
+       |
+       |--- NIC-02
+              |
+              |--- Connected to Subnet-Backend
+              |--- Private IP: 10.0.2.10
+
+TECHNICAL UNDERSTANDING:
+
+When you create a NIC, you specify the subnet ID.
+
+Azure uses that subnet's address range to allocate
+a private IP address to the NIC.
+
+For example:
+
+    Subnet-Frontend: 10.0.1.0/24
+
+    NIC-01 gets: 10.0.1.10
+
+    Subnet-Backend: 10.0.2.0/24
+
+    NIC-02 gets: 10.0.2.10
+
+IMPORTANT:
+
+A NIC can connect to only ONE subnet at a time.
+
+If you want a VM to connect to two different subnets,
+you can attach two NICs.
+
+Remember:
+
+    ONE NIC = ONE SUBNET
+    MULTIPLE NICs = MULTIPLE SUBNETS (if required)
+
+
+5. EACH NIC CAN HAVE ONE OR MORE PRIVATE IP CONFIGURATIONS
+------------------------------------------------------------
+
+First, understand the difference between NIC and IP Configuration.
+
+NIC = Network interface attached to the VM.
+
+IP Configuration = Networking configuration associated
+                   with that NIC, including its IP address.
+
+A single NIC can have multiple IP configurations.
+
+For example:
+
+    VM-WEB-01
+       |
+       |
+       NIC-01
+          |
+          |--- IP Configuration 1 (Primary)
+          |       Private IP: 10.0.1.10
+          |
+          |--- IP Configuration 2 (Secondary)
+          |       Private IP: 10.0.1.11
+          |
+          |--- IP Configuration 3 (Secondary)
+                  Private IP: 10.0.1.12
+
+WHY DO WE NEED MULTIPLE IP CONFIGURATIONS?
+
+Suppose one VM hosts multiple websites.
+
+    Website-01 --> 10.0.1.10
+    Website-02 --> 10.0.1.11
+    Website-03 --> 10.0.1.12
+
+Instead of attaching three different NICs,
+we can assign multiple IP configurations to one NIC.
+
+Other use cases:
+
+    - Hosting multiple applications.
+    - Network Virtual Appliances (NVAs).
+    - Multiple application endpoints.
+    - Azure Load Balancer configurations.
+
+IMPORTANT TECHNICAL RULES:
+
+    1. Every NIC has one primary IP configuration.
+    2. A NIC can have additional secondary IP configurations.
+    3. All IP configurations on the same NIC must belong
+       to the same subnet.
+    4. Each IP configuration has a private IP address.
+    5. A public IP can optionally be associated with
+       an IP configuration.
+
+REMEMBER THE DIFFERENCE:
+
+    Multiple NICs:
+        One VM connects to multiple subnets.
+
+    Multiple IP configurations:
+        One NIC has multiple IP addresses within
+        the same subnet.
+
+
+6. PRIMARY NIC IS MANDATORY; OTHERS ARE SECONDARY
+------------------------------------------------------------
+
+WHAT DOES IT MEAN?
+
+When a VM has multiple NICs, Azure identifies one NIC
+as the PRIMARY NIC.
+
+All other attached NICs are identified as SECONDARY NICs.
+
+EXAMPLE:
+
+    VM-APP-01
+       |
+       |--- NIC-01 (PRIMARY)
+       |
+       |--- NIC-02 (SECONDARY)
+       |
+       |--- NIC-03 (SECONDARY)
+
+WHY DO WE NEED A PRIMARY NIC?
+
+Because Azure and the VM operating system need a
+default network interface for certain networking operations.
+
+One important example is DEFAULT ROUTING.
+
+WHAT IS DEFAULT ROUTING?
+
+Suppose your VM needs to communicate with an external
+network or the Internet.
+
+The VM needs to know where to send traffic when
+there is no more specific route available.
+
+This is handled through a DEFAULT ROUTE.
+
+In a typical Azure multi-NIC configuration:
+
+    PRIMARY NIC:
+        Azure provides the default gateway.
+
+    SECONDARY NIC:
+        Azure does not provide a default gateway
+        automatically.
+
+WHY?
+
+If multiple NICs automatically received competing
+default gateways, the operating system could have
+multiple possible paths for sending outbound traffic.
+
+This can cause asymmetric routing and connectivity issues.
+
+Therefore, Azure provides the default gateway through
+the primary NIC by default.
+
+SECONDARY NICs can still communicate with resources.
+
+However, if you need traffic to travel through a
+secondary NIC, you may need additional routing
+configuration inside the guest operating system.
+
+EXAMPLE:
+
+    VM-APP-01
+
+       NIC-01 (PRIMARY)
+          |
+          |--- 10.0.1.10
+          |--- Default Gateway: 10.0.1.1
+          |
+          |--- Handles default outbound routing
+
+       NIC-02 (SECONDARY)
+          |
+          |--- 10.0.2.10
+          |
+          |--- No default gateway automatically assigned
+
+IMPORTANT:
+
+Primary NIC does not mean that it handles all traffic.
+
+Secondary NICs can also receive and send traffic.
+
+The primary NIC is simply the designated primary
+network interface for the VM.
+
+
+============================================================
+QUICK INTERVIEW REVISION
+============================================================
+
+1. Can a VM have multiple NICs?
+   YES. Depending on the VM size.
+
+2. Who determines the maximum NIC count?
+   Azure VM size.
+
+3. Can NICs belong to different VNets?
+   NO. All NICs must belong to the same VNet.
+
+4. Can NICs belong to different subnets?
+   YES. They can belong to different subnets
+   within the same VNet.
+
+5. Can a NIC have multiple private IP addresses?
+   YES. Through multiple IP configurations.
+
+6. Can one NIC connect to multiple subnets?
+   NO. One NIC is associated with one subnet.
+
+7. Is a primary NIC mandatory?
+   YES. One NIC must be designated as primary.
+
+8. Does a secondary NIC get a default gateway?
+   NO. Azure does not automatically assign
+   a default gateway to secondary NICs.
+
+9. Can secondary NICs communicate with other networks?
+   YES. Appropriate routing and OS configuration
+   may be required.
+
+10. Does deleting a VM automatically delete its NICs?
+    NO. The NICs are detached and can be reused.
+
+
+============================================================
+MOST IMPORTANT CONCEPT TO REMEMBER
+============================================================
+
+                    AZURE VM
+                       |
+             ---------------------
+             |                   |
+           NIC-01              NIC-02
+          PRIMARY             SECONDARY
+             |                   |
+        Subnet-01            Subnet-02
+             |                   |
+        10.0.1.0/24          10.0.2.0/24
+             |                   |
+        10.0.1.10            10.0.2.10
+
+             BOTH BELONG TO
+                 |
+              VNET-PROD
+              10.0.0.0/16
+
+
+NIC = Connects VM to the network.
+
+SUBNET = Provides the IP address range.
+
+IP CONFIGURATION = Defines the IP addressing
+                   associated with a NIC.
+
+PRIMARY NIC = Designated primary interface.
+
+SECONDARY NIC = Additional network interface.
+
+============================================================
+MICROSOFT LEARN REFERENCES
+============================================================
+
+1. Multiple NICs on Azure VMs:
+   https://learn.microsoft.com/en-us/azure/virtual-machines/windows/multiple-nics
+
+2. Azure VM networking overview:
+   https://learn.microsoft.com/en-us/azure/virtual-network/network-overview
+
+3. Multiple IP addresses on a VM:
+   https://learn.microsoft.com/en-us/azure/virtual-network/ip-services/virtual-network-multiple-ip-addresses-portal
+
+4. Add or remove NICs from Azure VMs:
+   https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-network-interface-vm
+
+============================================================

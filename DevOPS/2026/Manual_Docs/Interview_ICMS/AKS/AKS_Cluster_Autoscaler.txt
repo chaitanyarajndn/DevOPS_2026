@@ -1,0 +1,125 @@
+```text
+============================================================
+              AKS - CLUSTER AUTOSCALER
+============================================================
+1. WHAT IS CLUSTER AUTOSCALER?
+   - Automatically increases or decreases Worker Node count
+     according to application workload requirements.
+   - Works at NODE LEVEL, not Pod level.
+   - Scale-up is triggered by unschedulable Pods, not simply
+     high CPU or RAM usage on existing nodes.
+
+2. SCALE-UP (ADD WORKER NODES)
+   Example:
+     Minimum Nodes = 2
+     Maximum Nodes = 5
+     Current Nodes = 2
+
+   FLOW:
+     New application Pods are created
+              |
+              v
+     Kubernetes Scheduler tries to schedule Pods
+              |
+              v
+     Insufficient CPU / RAM on available nodes
+              |
+              v
+     Pods remain in PENDING state
+              |
+              v
+     Cluster Autoscaler detects unschedulable Pods
+              |
+              v
+     Adds Worker Node(s) to the Node Pool
+              |
+              v
+     New Worker Node becomes READY
+              |
+              v
+     Scheduler places Pending Pods on new node(s)
+
+3. SCALE-DOWN (REMOVE WORKER NODES)
+   Example:
+     Current Nodes = 5
+     Minimum Nodes = 2
+
+   FLOW:
+     Application workload decreases
+              |
+              v
+     Some Worker Nodes become underutilized
+              |
+              v
+     Autoscaler checks whether Pods can move
+              |
+              v
+     If safe, Pods are rescheduled on other nodes
+              |
+              v
+     Unneeded Worker Node is removed
+              |
+              v
+     Node count decreases (not below minimum)
+
+4. MINIMUM & MAXIMUM NODE COUNT
+   - Minimum = Lowest allowed node count during scale-down.
+   - Maximum = Highest node count allowed during scale-up.
+
+   Example:
+     Min = 2 | Max = 5 | Current = 3
+
+     Scale-up   = 3 -> 4 -> 5
+     Scale-down = 3 -> 2
+
+   NOTE:
+   - Configure minimum and maximum count for each autoscaled
+     Node Pool.
+   - Do not manually change node count while autoscaler manages it.
+
+5. WHY SCALE-UP MAY FAIL?
+   - Maximum node count already reached.
+   - Azure VM quota exhausted.
+   - Subnet IP addresses exhausted.
+   - Required VM SKU unavailable in the region/zone.
+   - Pod CPU/RAM requests exceed available node capacity.
+   - Node selectors, taints or affinity rules prevent scheduling.
+
+6. WHY SCALE-DOWN MAY FAIL?
+   - Pods cannot be safely evicted.
+   - PodDisruptionBudget (PDB) prevents eviction.
+   - Insufficient capacity on remaining nodes.
+   - Pod uses local storage or has restrictive scheduling rules.
+   - Workloads cannot be moved to other available nodes.
+
+7. IMPORTANT DIFFERENCE
+   HPA:
+     Increases/decreases application Pod replicas.
+
+   Cluster Autoscaler:
+     Increases/decreases Worker Node count.
+
+   VPA:
+     Adjusts container CPU and memory requests/limits.
+
+============================================================
+INTERVIEW QUESTIONS
+============================================================
+Q1. What triggers Cluster Autoscaler scale-up?
+    Pods that cannot be scheduled due to resource constraints.
+
+Q2. Does high CPU usage alone trigger Cluster Autoscaler?
+    No. It primarily responds to unschedulable Pods.
+
+Q3. What happens when maximum node count is reached?
+    Autoscaler cannot scale beyond the configured maximum.
+    Pods may remain Pending.
+
+Q4. Can Cluster Autoscaler remove a node immediately?
+    No. It checks whether workloads can safely move to other nodes.
+
+Q5. What is the difference between HPA and Cluster Autoscaler?
+    HPA scales Pods; Cluster Autoscaler scales Worker Nodes.
+
+============================================================
+```

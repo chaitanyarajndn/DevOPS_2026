@@ -1,0 +1,463 @@
+============================================================
+1. HUB VNET – CENTRALIZED NETWORK SERVICES
+============================================================
+
+Purpose:
+To provide common connectivity, security and network services
+to multiple Spoke VNets.
+
+COMPONENTS:
+
+1. Azure Firewall
+   - Centralized inbound, outbound and inter-spoke traffic inspection.
+   - Controls traffic based on Network, Application and NAT rules.
+
+2. VPN Gateway
+   - Establishes encrypted connectivity between Azure and on-premises
+     networks through Site-to-Site or Point-to-Site VPN.
+
+3. ExpressRoute Gateway
+   - Provides private connectivity between on-premises datacenters
+     and Azure through an ExpressRoute circuit.
+
+4. Azure Bastion
+   - Provides secure RDP/SSH access to Virtual Machines in Hub
+     and peered Spoke VNets without exposing their public IPs.
+
+5. Azure DNS Private Resolver
+   - Handles DNS forwarding between Azure VNets and on-premises
+     DNS infrastructure.
+
+6. DNS Forwarder / DNS Server (Optional)
+   - Used when an organization operates its own DNS infrastructure.
+
+7. Network Virtual Appliance (Optional)
+   - Third-party network/security appliances such as Palo Alto
+     or Fortinet can be deployed for specialized traffic inspection.
+
+8. Azure DDoS Protection (Optional)
+   - Protects public IP resources associated with VNets against
+     Distributed Denial-of-Service attacks.
+
+9. Route Tables / UDR
+   - Define traffic routing through Azure Firewall or other
+     network appliances.
+
+10. VNet Peering
+    - Connects Hub VNet with multiple Spoke VNets.
+
+11. Shared Identity Services (Optional)
+    - Active Directory Domain Services or domain controllers
+      when centralized identity infrastructure is required.
+
+------------------------------------------------------------
+COMMON HUB SUBNETS
+------------------------------------------------------------
+
+AzureFirewallSubnet
+   - Hosts Azure Firewall.
+
+GatewaySubnet
+   - Hosts VPN Gateway or ExpressRoute Gateway.
+
+AzureBastionSubnet
+   - Hosts Azure Bastion.
+
+DNS-Inbound-Subnet
+   - Hosts DNS Private Resolver inbound endpoint.
+
+DNS-Outbound-Subnet
+   - Hosts DNS Private Resolver outbound endpoint.
+
+NVA-Subnet
+   - Hosts third-party Network Virtual Appliances, if required.
+
+
+============================================================
+2. SPOKE VNET – APPLICATION / WORKLOAD NETWORK
+============================================================
+
+Purpose:
+To host application workloads and isolate different applications,
+environments or business units.
+
+COMPONENTS:
+
+1. Application Gateway (Optional)
+   - Provides Layer 7 load balancing, URL-based routing and WAF.
+   - Usually deployed in the application Spoke or a dedicated
+     ingress/perimeter network.
+
+2. Azure Load Balancer (Optional)
+   - Provides Layer 4 TCP/UDP load balancing for application
+     workloads.
+
+3. Frontend Resources
+   - Angular application running on Virtual Machines, App Service
+     or AKS.
+
+4. Backend Resources
+   - .NET APIs or application services running on Virtual Machines,
+     App Service or AKS.
+
+5. Database Resources
+   - Azure SQL Database, PostgreSQL Flexible Server or SQL Server.
+   - Private Endpoint can provide private connectivity where supported.
+
+6. Azure Kubernetes Service (Optional)
+   - Hosts containerized frontend and backend workloads.
+   - Uses dedicated subnets depending on the AKS networking design.
+
+7. Virtual Machines
+   - Used for application hosting, backend services or other
+     workload requirements.
+
+8. Private Endpoints
+   - Provide private IP connectivity to Azure PaaS services
+     such as Key Vault, Storage Account and Azure SQL.
+
+9. Network Security Groups (NSGs)
+   - Control inbound and outbound traffic at subnet or NIC level.
+
+10. Route Tables / UDR
+    - Direct outbound or inter-spoke traffic through Azure Firewall
+      when centralized inspection is required.
+
+11. Private DNS Zone Integration
+    - Resolves private endpoint DNS records to private IP addresses.
+
+12. NAT Gateway (Optional)
+    - Provides outbound internet connectivity with dedicated
+      source public IP addresses for associated subnets.
+
+
+============================================================
+3. EXAMPLE – ENTERPRISE INSURANCE APPLICATION
+============================================================
+
+                         ON-PREMISES
+                              |
+                       ExpressRoute
+                              |
+                              v
++------------------------------------------------------+
+|                     HUB VNET                         |
+|                                                      |
+|  +------------------+    +------------------------+  |
+|  | ExpressRoute     |    | Azure Firewall         |  |
+|  | Gateway          |    |                        |  |
+|  +------------------+    +------------------------+  |
+|                                                      |
+|  +------------------+    +------------------------+  |
+|  | Azure Bastion    |    | DNS Private Resolver   |  |
+|  +------------------+    +------------------------+  |
+|                                                      |
++--------------------------+---------------------------+
+                           |
+                      VNet Peering
+                           |
+             +-------------+-------------+
+             |                           |
+             v                           v
++-------------------------+  +-------------------------+
+|       DEV SPOKE VNET    |  |       PROD SPOKE VNET    |
+|                         |  |                         |
+|  Frontend Subnet        |  |  Frontend Subnet        |
+|  - Angular VM           |  |  - Application Gateway  |
+|                         |  |  - WAF                  |
+|  Backend Subnet         |  |                         |
+|  - .NET API VM          |  |  Backend Subnet         |
+|                         |  |  - .NET API / AKS       |
+|  Database Subnet        |  |                         |
+|  - Private Endpoint     |  |  Database Subnet        |
+|                         |  |  - Private Endpoint     |
+|  NSG + UDR              |  |                         |
+|                         |  |  NSG + UDR              |
++-------------------------+  +-------------------------+
+
+
+============================================================
+4. HOW DOES TRAFFIC FLOW?
+============================================================
+
+A. INBOUND APPLICATION TRAFFIC
+
+Internet User
+     |
+     v
+Azure Front Door (Optional)
+     |
+     v
+Application Gateway + WAF (Prod Spoke)
+     |
+     v
+Frontend / Backend
+     |
+     v
+Database
+
+
+B. OUTBOUND INTERNET TRAFFIC
+
+Backend VM / AKS Pod
+     |
+     v
+Spoke VNet
+     |
+     v
+UDR (0.0.0.0/0)
+     |
+     v
+Azure Firewall (Hub VNet)
+     |
+     v
+Internet
+
+
+C. ON-PREMISES TO AZURE
+
+On-Premises Network
+     |
+     v
+ExpressRoute
+     |
+     v
+ExpressRoute Gateway (Hub)
+     |
+     v
+Azure Firewall (if routing and inspection are configured)
+     |
+     v
+Spoke VNet
+     |
+     v
+Application Resources
+
+
+============================================================
+5. IMPORTANT ENTERPRISE PRACTICES
+============================================================
+
+1. Hub VNet is generally managed by the central Cloud/Network team.
+
+2. Spoke VNets are generally managed by application or workload teams
+   in coordination with the central networking team.
+
+3. Separate Spoke VNets are commonly created for Dev, QA, UAT
+   and Production, or for different applications.
+
+4. Production and Non-Production workloads should have proper
+   network and access isolation.
+
+5. Azure Firewall is generally centralized in the Hub instead
+   of deploying a separate firewall in every Spoke.
+
+6. NSGs are still required in Spokes for subnet/NIC-level
+   traffic control. Azure Firewall does not replace NSGs.
+
+7. Spoke-to-Spoke communication is not automatically enabled
+   through Hub VNet peering. Routing and firewall configuration
+   are required if traffic must pass through the Hub.
+
+8. Application workloads should generally NOT be deployed
+   inside the Hub VNet. Keep it for shared network services.
+
+
+
+
+
+============================================================
+1. HUB VNET – SUBNET CIDR REQUIREMENTS
+============================================================
+
+SERVICE                  SUBNET NAME                 CIDR
+------------------------------------------------------------
+Azure Firewall           AzureFirewallSubnet         /26
+Firewall Management      AzureFirewallManagementSubnet /26
+VPN Gateway              GatewaySubnet                /27 recommended
+Azure Bastion             AzureBastionSubnet            /26
+ExpressRoute Gateway      GatewaySubnet                /27 recommended
+Azure Route Server        RouteServerSubnet            /26
+DNS Private Resolver      Dedicated endpoint subnet   /28 minimum
+------------------------------------------------------------
+
+IMPORTANT:
+
+1. Azure Firewall
+   - Requires a dedicated subnet named AzureFirewallSubnet.
+   - Minimum CIDR: /26.
+   - Provides 59 usable IP addresses.
+
+2. Azure Firewall Management Subnet
+   - Name: AzureFirewallManagementSubnet.
+   - Minimum CIDR: /26 when required for the selected deployment
+     configuration, such as Basic SKU management or forced tunneling.
+
+3. VPN Gateway
+   - Requires a dedicated subnet named GatewaySubnet.
+   - Microsoft recommends /27 or larger.
+   - /29 is the smallest size that can be created, but /27 is
+     recommended for future scaling.
+
+4. ExpressRoute Gateway
+   - Uses the same GatewaySubnet naming convention.
+   - /27 or larger is recommended.
+   - If VPN and ExpressRoute gateways coexist in one VNet,
+     they share the GatewaySubnet.
+
+5. Azure Bastion
+   - Requires a dedicated subnet named AzureBastionSubnet.
+   - Minimum CIDR: /26.
+   - Do not deploy other resources inside this subnet.
+
+6. Azure DNS Private Resolver
+   - Requires separate dedicated subnets for inbound and
+     outbound endpoints.
+   - Minimum CIDR: /28 for each endpoint subnet.
+   - Each endpoint needs its own subnet.
+
+7. Azure Route Server
+   - Requires a dedicated subnet named RouteServerSubnet.
+   - Minimum CIDR: /26.
+
+
+============================================================
+2. SPOKE VNET – SUBNET CIDR REQUIREMENTS
+============================================================
+
+SERVICE                  SUBNET NAME                 CIDR
+------------------------------------------------------------
+Application Gateway v2   AppGatewaySubnet             /24 recommended
+Application Gateway v1   AppGatewaySubnet             /26 recommended
+AKS                      AKS Node Subnet              Depends on CNI
+Virtual Machines         Frontend Subnet              No fixed minimum
+Virtual Machines         Backend Subnet               No fixed minimum
+Database Private Endpoint PrivateEndpointSubnet       No fixed minimum
+Azure NAT Gateway        Existing workload subnet     No dedicated subnet
+Azure Load Balancer      Existing workload subnet     No dedicated subnet
+------------------------------------------------------------
+
+IMPORTANT:
+
+1. Application Gateway v2
+   - Requires a dedicated subnet.
+   - /24 is recommended for autoscaling and future growth.
+   - Smaller subnets may work depending on instance capacity,
+     but can restrict scaling.
+
+2. AKS
+   - No single fixed CIDR requirement.
+   - IP requirements depend on the Container Networking Interface
+     (CNI) networking mode, node count and maximum pods per node.
+   - Azure CNI Overlay generally requires fewer subnet IPs than
+     flat Azure CNI networking.
+
+3. Virtual Machines
+   - No mandatory fixed subnet size.
+   - Allocate based on the number of VMs, NICs and future growth.
+
+4. Private Endpoints
+   - No mandatory dedicated subnet or fixed CIDR size.
+   - Can use an existing subnet.
+   - In enterprise environments, a separate Private Endpoint
+     subnet is often created for better network organization.
+
+5. NAT Gateway
+   - Does not require a separate subnet.
+   - Associate it with an existing workload subnet.
+   - For example, BackendSubnet or AKSNodeSubnet.
+   - It provides outbound internet connectivity.
+
+6. Azure Load Balancer
+   - Does not require a dedicated subnet.
+   - Uses frontend IP configurations and backend resources
+     associated with existing network infrastructure.
+
+
+============================================================
+3. EXAMPLE ENTERPRISE HUB VNET CIDR DESIGN
+============================================================
+
+Hub VNet Address Space: 10.0.0.0/20
+
+Subnet Name                    CIDR
+------------------------------------------------
+AzureFirewallSubnet            10.0.0.0/26
+GatewaySubnet                  10.0.0.64/27
+AzureBastionSubnet              10.0.0.128/26
+AzureFirewallManagementSubnet   10.0.0.192/26
+RouteServerSubnet               10.0.1.0/26
+DNS-Inbound-Subnet               10.0.1.64/28
+DNS-Outbound-Subnet              10.0.1.80/28
+
+Remaining address space:
+Reserved for future shared network services and expansion.
+
+
+============================================================
+4. EXAMPLE ENTERPRISE PROD SPOKE VNET CIDR DESIGN
+============================================================
+
+Prod Spoke VNet Address Space: 10.1.0.0/16
+
+Subnet Name              CIDR
+------------------------------------------------
+AppGatewaySubnet         10.1.0.0/24
+FrontendSubnet           10.1.1.0/24
+BackendSubnet            10.1.2.0/24
+DatabaseSubnet           10.1.3.0/24
+AKSNodeSubnet            10.1.4.0/22
+PrivateEndpointSubnet    10.1.8.0/24
+ManagementSubnet         10.1.9.0/24
+
+Remaining address space:
+Reserved for additional workloads and future expansion.
+
+
+============================================================
+5. IMPORTANT CIDR PLANNING RULES
+============================================================
+
+1. Always plan Hub and Spoke address spaces before deployment.
+
+2. Never use overlapping CIDR ranges between Hub, Spoke and
+   On-Premises networks because this creates connectivity and
+   routing problems.
+
+3. Reserve dedicated subnets for services that require them,
+   such as Azure Firewall, VPN Gateway and Bastion.
+
+4. Keep sufficient free IP addresses for VM Scale Sets,
+   AKS nodes, Application Gateway autoscaling and Private Endpoints.
+
+5. Azure reserves five IP addresses in every IPv4 subnet.
+   Example: /26 = 64 total addresses, 59 usable addresses.
+
+6. Remember that /24 is larger than /26, and /26 is larger than /27.
+
+7. NAT Gateway does not need a separate subnet. It is associated
+   with an existing subnet.
+
+8. CIDR sizes in the examples are planning choices, not mandatory
+   sizes for every workload.
+
+============================================================
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

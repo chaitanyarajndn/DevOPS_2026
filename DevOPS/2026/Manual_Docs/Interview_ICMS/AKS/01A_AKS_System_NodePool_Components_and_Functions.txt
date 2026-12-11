@@ -1,0 +1,114 @@
+================================================================================================================================
+1. WHAT IS SYSTEM NODE POOL?
+================================================================================================================================
+- System Node Pool is mainly used to run important Kubernetes system Pods.
+- These Pods provide services that help the AKS cluster and application Pods work properly.
+- For example, CoreDNS helps application Pods find other services inside the cluster.
+- User Node Pool is mainly used to run our application Pods, such as Angular and .NET.
+- We keep application workloads separate so that heavy application usage does not affect important system services.
+
+================================================================================================================================
+2. IMPORTANT COMPONENTS RUNNING ON SYSTEM NODE POOL
+================================================================================================================================
+
+1. CoreDNS
+   - CoreDNS provides DNS services inside the Kubernetes cluster.
+   - It helps one Pod find another application or Service using its name instead of its IP address.
+   - Example: Your .NET backend wants to connect to the frontend Service using its Kubernetes Service name. CoreDNS helps resolve that name.
+   - Think of it like DNS or an Oracle TNS service-name lookup: it helps find the destination using a name.
+
+2. Metrics Server
+   - Metrics Server collects CPU and memory usage information from Pods and Nodes.
+   - Kubernetes uses this information to understand current resource consumption.
+   - Example: If your .NET Pod is consuming high CPU, Metrics Server provides resource usage data.
+   - Horizontal Pod Autoscaler (HPA) can use this data to decide whether more application Pod replicas are required.
+
+3. Konnectivity Agent
+   - Konnectivity Agent helps communication between the Kubernetes control plane and the cluster's Nodes and Pods.
+   - It provides a communication path for certain control-plane-to-cluster connections.
+   - Example: When a cluster administrator uses kubectl exec to open a shell inside a Pod, the control plane needs a way to communicate with the cluster.
+
+4. Kubernetes Networking Components
+   - Components such as the Azure CNI networking plugin help provide network connectivity to Pods.
+   - kube-proxy manages network rules used for Kubernetes Service traffic routing, where kube-proxy is used.
+   - Example: Your frontend Pod wants to communicate with the backend through a ClusterIP Service. Kubernetes networking components help route that traffic.
+   - Important: These networking components are not necessarily exclusive to the System Node Pool. Many run on every applicable Node, including User Node Pool nodes.
+
+5. Other AKS Add-ons
+   - Additional system components may run depending on which AKS features or add-ons are enabled.
+   - Examples include Workload Identity components and other monitoring or autoscaling components.
+   - Their exact placement depends on the AKS configuration and add-on.
+
+================================================================================================================================
+3. IMPORTANT: COMPONENTS THAT DO NOT RUN ON SYSTEM NODE POOL
+================================================================================================================================
+The following components belong to the Kubernetes Control Plane.
+In AKS, Microsoft manages and runs them separately from our System
+and User Node Pools.
+
+1. kube-apiserver
+   - Accepts requests from kubectl and other Kubernetes components.
+   - Example: When we run kubectl get pods, the request goes to the API Server.
+
+2. etcd
+   - Stores the Kubernetes cluster's configuration and current state.
+   - Example: It stores information about which Pods, Deployments and Services exist.
+
+3. kube-scheduler
+   - Decides which Node should run a newly created Pod.
+   - Example: When we deploy a .NET Pod, the scheduler selects a suitable Node.
+
+4. kube-controller-manager
+   - Runs controllers that continuously check whether the actual cluster state matches the desired state.
+   - Example: If a Deployment requires three Pod replicas but only two are running, Kubernetes works to create the missing Pod.
+
+IMPORTANT:
+These are Azure-managed Control Plane components. They do not run
+inside our System Node Pool VMs.
+
+================================================================================================================================
+4. COMPONENTS RUNNING ON BOTH SYSTEM AND USER NODES
+================================================================================================================================
+Some components are required on individual Nodes, regardless of
+whether they belong to the System or User Node Pool.
+
+1. kubelet
+   - Communicates with the Kubernetes control plane and makes sure the assigned Pods and their containers are running on the Node.
+
+2. Container Runtime (containerd)
+   - Downloads container images and starts, stops and manages containers.
+
+3. kube-proxy OR Cilium
+   - Provides Kubernetes Service networking, depending on the cluster's networking configuration.
+
+Example:
+When Kubernetes schedules your .NET Pod on a User Node:
+- kubelet makes sure the Pod is running.
+- containerd starts the application container.
+- Networking components provide the required network connectivity.
+
+================================================================================================================================
+5. QUICK INTERVIEW SUMMARY
+================================================================================================================================
+- System Node Pool: Runs important system Pods such as CoreDNS and Metrics Server.
+- User Node Pool: Mainly runs application Pods such as Angular and .NET.
+- Control Plane: Azure manages components such as API Server, etcd and Scheduler separately.
+- Both Node Pools: Have node-level components such as kubelet and container runtime.
+- Main Purpose: Keep important cluster services separate from application workloads.
+
+================================================================================================================================
+6. HOW TO CHECK SYSTEM COMPONENTS
+================================================================================================================================
+kubectl get pods -n kube-system -o wide
+
+- Shows Pods running in the kube-system namespace.
+- Check the NODE column to identify which Node is hosting each Pod.
+
+kubectl get nodes -L kubernetes.azure.com/agentpool
+
+- Shows which Node belongs to the System or User Node Pool.
+
+IMPORTANT:
+Not every Pod in kube-system necessarily runs on the System Node Pool.
+Some components run on both types of Nodes. Always check the NODE column.
+================================================================================================================================

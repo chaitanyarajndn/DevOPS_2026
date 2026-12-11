@@ -1,0 +1,591 @@
+======================================================================
+AKS INTERNET-TO-POD TRAFFIC FLOW + NSG TROUBLESHOOTING
+Architecture: Azure Application Gateway + WAF + AGIC + AKS
+Application: ICMS (Angular Frontend + .NET Backend + Azure SQL)
+Networking: Azure CNI Overlay
+======================================================================
+
+1. COMPLETE ARCHITECTURE
+----------------------------------------------------------------------
+
+                         INTERNET USER
+                              |
+                              | Opens https://icms.company.com
+                              |
+                              v
+                        DNS RESOLUTION
+                              |
+                              | Resolves domain to Application Gateway
+                              | Public IP
+                              |
+                              v
+                  AZURE APPLICATION GATEWAY
+                         (Public IP)
+                              |
+                              | HTTPS - TCP 443
+                              |
+                              v
+                         WAF INSPECTION
+                              |
+                              | Inspects incoming HTTP/HTTPS requests
+                              | Blocks suspicious or malicious requests
+                              |
+                              v
+                     HTTPS LISTENER
+                              |
+                              v
+                     REQUEST ROUTING RULE
+                              |
+                       ----------------
+                       |              |
+                       v              v
+                    FRONTEND        BACKEND
+                    ROUTING         ROUTING
+                       |              |
+                       v              v
+                  FRONTEND POOL   BACKEND POOL
+                       |              |
+                       v              v
+                  ANGULAR POD     .NET API POD
+                       |              |
+                       |              v
+                       |       AZURE SQL DATABASE
+                       |              |
+                       |       PRIVATE ENDPOINT
+                       |              |
+                       ----------------
+
+AGIC CONFIGURATION FLOW:
+----------------------------------------------------------------------
+
+                KUBERNETES INGRESS RESOURCE
+                           |
+                           | AGIC watches Kubernetes resources
+                           v
+                          AGIC
+                   (Runs as Pod in AKS)
+                           |
+                           | Reads Ingress, Service and
+                           | relevant Pod/backend information
+                           |
+                           v
+                AZURE APPLICATION GATEWAY
+                           |
+                           | Updates Azure configuration:
+                           | - Listeners
+                           | - Routing Rules
+                           | - Backend Pools
+                           | - HTTP Settings
+                           | - Health Probes
+
+IMPORTANT:
+- AGIC is NOT in the actual user traffic path.
+- AGIC is a controller that configures Application Gateway.
+- Application Gateway handles actual incoming user requests.
+- Application Gateway can use supported AKS backend targets.
+- With Azure CNI Overlay, do not assume Pod IPs are directly reachable
+  from Application Gateway. Verify the supported AGIC networking model.
+
+
+======================================================================
+2. STEP-BY-STEP TRAFFIC FLOW
+======================================================================
+
+STEP 1: INTERNET USER
+- User opens https://icms.company.com in a browser.
+- Browser needs to identify the IP address associated with this domain.
+- DNS resolution happens before the browser connects to Application Gateway.
+
+STEP 2: DNS RESOLUTION
+- DNS resolves icms.company.com to the Application Gateway Public IP.
+- Azure DNS can host the public DNS zone, but the user's DNS resolver
+  performs the actual hostname lookup.
+- If DNS returns an incorrect IP, the request may never reach Application
+  Gateway.
+- Troubleshooting: nslookup icms.company.com
+
+STEP 3: APPLICATION GATEWAY RECEIVES REQUEST
+- Browser establishes an HTTPS connection with Application Gateway
+  using TCP port 443.
+- Application Gateway receives traffic through its Public Frontend IP.
+- HTTPS Listener checks the incoming protocol, port and hostname.
+- The configured TLS certificate is used for HTTPS termination.
+
+STEP 4: WAF INSPECTION
+- Web Application Firewall (WAF) inspects incoming HTTP/HTTPS requests.
+- It checks requests against configured security rules.
+- It can detect and block common attacks such as SQL injection and
+  cross-site scripting.
+- If WAF blocks a request, the request does not proceed to the backend.
+- Troubleshooting: Check Application Gateway WAF logs and matched rules.
+
+STEP 5: APPLICATION GATEWAY ROUTING
+- Application Gateway uses configured Request Routing Rules to decide
+  which backend should receive the request.
+- Host-based routing uses the requested hostname.
+- Path-based routing uses the URL path.
+
+EXAMPLE:
+https://icms.company.com/       -> Angular Frontend
+https://icms.company.com/api/*  -> .NET Backend
+
+- Backend Pool identifies the configured backend targets.
+- Backend HTTP Settings define backend protocol, port and other
+  connection settings.
+- Health Probes check whether configured backend targets are healthy.
+
+STEP 6: AGIC CONFIGURATION
+- Application Gateway Ingress Controller runs as a Pod inside AKS.
+- AGIC monitors Kubernetes Ingress and related resources.
+- It reads the routing rules defined in Kubernetes Ingress YAML.
+- It translates Kubernetes routing configuration into Application
+  Gateway configuration.
+- It updates Application Gateway listeners, routing rules, backend
+  pools, HTTP settings and health probes.
+- AGIC does not forward actual user traffic.
+
+STEP 7: REQUEST REACHES FRONTEND POD
+- Application Gateway forwards the request to a healthy configured
+  frontend backend target.
+- Angular application receives the request.
+- Browser downloads HTML, JavaScript, CSS and other frontend assets.
+- User can now interact with the ICMS application.
+
+STEP 8: FRONTEND COMMUNICATES WITH BACKEND
+- When the user opens an insurance claim, Angular sends an API request.
+- Example: https://icms.company.com/api/claims
+- Application Gateway receives the API request.
+- Path-based routing identifies the .NET backend destination.
+- Application Gateway forwards the request to the configured backend.
+- .NET API Pod processes the request.
+
+STEP 9: BACKEND COMMUNICATES WITH AZURE SQL
+- .NET backend requires claim information from Azure SQL Database.
+- Backend connects using the SQL Server hostname and TCP 1433.
+- Private DNS resolves the SQL hostname to the Private Endpoint IP.
+- Traffic travels through the VNet to the Azure SQL Private Endpoint.
+- Azure SQL processes the query and returns the result.
+- Backend sends the API response back to the browser through
+  Application Gateway.
+
+IMPORTANT:
+- Browser-to-Application Gateway traffic is external traffic.
+- Application Gateway-to-application backend traffic is backend traffic.
+- Backend-to-Azure SQL traffic is database connectivity.
+- These are separate network connections and must be troubleshot
+  independently.
+
+
+======================================================================
+3. UNDERSTANDING NETWORK SECURITY GROUPS (NSG)
+======================================================================
+
+NSG:
+- Network Security Group filters inbound and outbound network traffic.
+- Rules are evaluated using source, destination, protocol, port and
+  priority.
+- NSG can be associated with a subnet or Network Interface Card (NIC).
+- NSG allows or denies traffic based on configured security rules.
+
+WHERE TO CHECK NSG IN OUR ARCHITECTURE:
+
+1. APPLICATION GATEWAY SUBNET
+   - Controls network traffic entering and leaving Application Gateway.
+
+2. AKS NODE SUBNET
+   - Controls network traffic involving AKS worker node Virtual Machines
+     and the cluster network.
+
+3. PRIVATE ENDPOINT SUBNET
+   - Can control traffic involving Azure SQL Private Endpoint when
+     Private Endpoint network policies are configured appropriately.
+
+4. POD NETWORK
+   - Pod communication depends on Azure CNI Overlay networking.
+   - Kubernetes NetworkPolicies can additionally control Pod traffic.
+   - Subnet NSGs and Kubernetes NetworkPolicies are different controls.
+
+
+======================================================================
+4. APPLICATION GATEWAY SUBNET - NSG RULES
+======================================================================
+
+INBOUND RULES:
+
+Source: Expected Internet Clients
+Destination: Application Gateway Subnet
+Protocol: TCP
+Port: 443
+Action: Allow
+Purpose: Allows HTTPS requests to reach Application Gateway.
+
+Source: GatewayManager Service Tag
+Destination: Application Gateway Subnet
+Protocol: TCP
+Port: 65200-65535 (Application Gateway v2)
+Action: Allow
+Purpose: Allows required Azure Gateway Manager infrastructure traffic.
+
+Source: AzureLoadBalancer Service Tag
+Destination: Application Gateway Subnet
+Purpose: Allows required Azure platform health-probe traffic.
+
+OUTBOUND RULES:
+
+Source: Application Gateway Subnet
+Destination: AKS Backend Targets
+Protocol: TCP
+Port: Configured Backend Port
+Action: Allow
+Purpose: Allows Application Gateway to communicate with application
+         backend targets.
+
+IMPORTANT:
+- Backend port depends on actual configuration, such as 80, 8080 or 443.
+- Application Gateway v2 requires specific infrastructure connectivity.
+- Do not apply restrictive deny rules without checking Microsoft's
+  Application Gateway subnet NSG requirements.
+- Application Gateway requires connectivity to its configured backend
+  targets and health-probe endpoints.
+
+
+======================================================================
+5. AKS NODE SUBNET - NSG RULES
+======================================================================
+
+AZURE CNI OVERLAY NETWORKING:
+
+- AKS worker nodes receive IP addresses from the AKS VNet subnet.
+- Pods receive IP addresses from a separate Pod CIDR.
+- Pod-to-pod communication uses the Azure CNI Overlay network.
+- Traffic leaving the Pod CIDR is SNATed to the node IP.
+- Therefore, external Azure resources may see the node IP as the
+  source of Pod-originated traffic.
+
+IMPORTANT NETWORK RULES:
+
+Source: Node CIDR
+Destination: Node CIDR
+Protocol: Required cluster communication
+Purpose: Allows required node-to-node communication.
+
+Source: Node CIDR
+Destination: Pod CIDR
+Protocol: Required cluster communication
+Purpose: Allows required node-to-Pod communication.
+
+Source: Pod CIDR
+Destination: Pod CIDR
+Protocol: Required cluster communication
+Purpose: Allows Pod-to-Pod and Pod-to-Service communication,
+         including DNS traffic.
+
+TROUBLESHOOTING:
+- Check whether NSG rules are blocking required node or Pod traffic.
+- Check whether the backend target is reachable from Application Gateway.
+- Check whether the configured application port is listening.
+- Check Application Gateway backend health.
+- Check Kubernetes Service and Pod status.
+
+IMPORTANT:
+Do not blindly create Application Gateway Subnet -> Pod CIDR rules.
+Verify the actual AGIC backend target configuration and supported
+Azure CNI Overlay connectivity model first.
+
+
+======================================================================
+6. AZURE SQL PRIVATE ENDPOINT - NSG RULES
+======================================================================
+
+APPLICATION FLOW:
+
+.NET BACKEND POD
+       |
+       | TCP 1433
+       v
+AKS NODE NETWORK
+       |
+       v
+PRIVATE ENDPOINT PRIVATE IP
+       |
+       v
+AZURE SQL DATABASE
+
+EXPECTED CONNECTIVITY:
+
+Source: AKS Node Subnet (after Overlay SNAT)
+Destination: SQL Private Endpoint IP
+Protocol: TCP
+Port: 1433
+Purpose: Allows SQL database connectivity.
+
+IMPORTANT:
+- Azure SQL uses TCP 1433 for the standard connection configuration.
+- Private DNS must resolve the SQL hostname to the Private Endpoint IP.
+- Private Endpoint connection status must be Approved.
+- NSG filtering for Private Endpoint traffic requires appropriate
+  Private Endpoint network policy configuration.
+- Also verify SQL authentication and database firewall configuration.
+
+TROUBLESHOOTING:
+1. Check Private Endpoint connection status.
+2. Check Private DNS Zone configuration.
+3. Check SQL hostname resolution from backend Pod.
+4. Check TCP 1433 connectivity.
+5. Check NSG and routing configuration.
+6. Check SQL authentication and firewall settings.
+
+
+======================================================================
+7. COMMON PRODUCTION TROUBLESHOOTING SCENARIOS
+======================================================================
+
+1. WEBSITE IS NOT OPENING
+   - Check DNS resolution and verify that the domain points to the
+     correct Application Gateway Public IP.
+   - Check Application Gateway frontend IP and HTTPS Listener.
+   - Check whether inbound TCP 443 is allowed in the Application
+     Gateway subnet NSG.
+
+2. HTTPS CONNECTION TIMEOUT
+   - Check Public IP association and Application Gateway listener.
+   - Check subnet NSG rules and routing.
+   - Verify that the required Application Gateway infrastructure
+     connectivity is not blocked.
+
+3. WAF IS BLOCKING REQUESTS
+   - Check WAF logs and identify the matched security rule.
+   - Verify whether the request is genuinely malicious or a false positive.
+   - Review the WAF policy and rule configuration.
+
+4. APPLICATION GATEWAY RETURNS 502 BAD GATEWAY
+   - Check Application Gateway backend health.
+   - Verify backend IP address and port.
+   - Check backend HTTP Settings and health-probe configuration.
+   - Check NSG rules and network connectivity.
+   - Check whether the application is listening on the configured port.
+
+5. FRONTEND WORKS BUT BACKEND API FAILS
+   - Check Application Gateway path-based routing rules.
+   - Check backend pool and backend health.
+   - Check .NET Pod status and application logs.
+   - Check Kubernetes Service and endpoint information.
+
+6. APPLICATION GATEWAY SHOWS UNHEALTHY BACKEND
+   - Verify backend target IP and port.
+   - Check health-probe path, protocol and expected response.
+   - Verify application health endpoint.
+   - Check NSG rules and routing between Application Gateway
+     and the configured backend targets.
+
+7. BACKEND CANNOT CONNECT TO AZURE SQL
+   - Check SQL hostname resolution.
+   - Verify Private DNS Zone and Private Endpoint.
+   - Check TCP 1433 connectivity.
+   - Check NSG and route configuration.
+   - Verify SQL authentication and firewall configuration.
+
+8. ONE POD WORKS BUT ANOTHER POD FAILS
+   - Check individual Pod status and application logs.
+   - Check readiness and liveness probe results.
+   - Check Service selectors and EndpointSlices.
+   - Verify that the failing Pod is ready to receive traffic.
+
+
+======================================================================
+8. KUBECTL COMMANDS FOR TROUBLESHOOTING
+======================================================================
+
+DNS CHECK:
+nslookup icms.company.com
+
+CHECK INGRESS:
+kubectl get ingress -A
+kubectl describe ingress <ingress-name> -n <namespace>
+
+CHECK PODS:
+kubectl get pods -A -o wide
+kubectl describe pod <pod-name> -n <namespace>
+
+CHECK SERVICES:
+kubectl get svc -A -o wide
+
+CHECK ENDPOINTS:
+kubectl get endpoints -A
+kubectl get endpointslices -A
+
+CHECK APPLICATION LOGS:
+kubectl logs <frontend-pod> -n <namespace>
+kubectl logs <backend-pod> -n <namespace>
+
+CHECK PREVIOUS CONTAINER LOGS:
+kubectl logs <pod-name> -n <namespace> --previous
+
+CHECK KUBERNETES EVENTS:
+kubectl get events -A --sort-by=.metadata.creationTimestamp
+
+CHECK AGIC POD:
+kubectl get pods -A | grep ingress-azure
+
+CHECK AGIC LOGS:
+kubectl logs <agic-pod-name> -n <namespace>
+
+CHECK SQL DNS RESOLUTION FROM BACKEND POD:
+kubectl exec -it <backend-pod> -n <namespace> -- nslookup <sql-server-fqdn>
+
+CHECK SQL TCP CONNECTIVITY:
+kubectl exec -it <backend-pod> -n <namespace> -- nc -zv <sql-server-fqdn> 1433
+
+NOTE:
+- The nslookup and nc utilities must be available inside the container.
+- If they are unavailable, use an approved troubleshooting container
+  or another diagnostic method.
+
+
+======================================================================
+9. IMPORTANT INTERVIEW QUESTIONS
+======================================================================
+
+Q1. Does AGIC receive actual user traffic?
+ANS: No. AGIC watches Kubernetes resources and configures Application
+     Gateway. Application Gateway handles actual user traffic.
+
+Q2. What happens if Application Gateway backend is unhealthy?
+ANS: Application Gateway health probes detect the unhealthy target and
+     stop sending normal traffic to that target until it becomes healthy.
+
+Q3. Website opens but API fails. What do you check?
+ANS: I check path-based routing, backend pool, backend health, .NET Pod
+     status, Kubernetes Service configuration and NSG rules.
+
+Q4. Backend cannot connect to Azure SQL. What do you check?
+ANS: I check Private DNS resolution, Private Endpoint status, TCP 1433
+     connectivity, NSG rules, SQL firewall and authentication.
+
+Q5. Do we need a separate Azure Load Balancer between Application
+    Gateway and AKS?
+ANS: Not necessarily. AGIC can configure Application Gateway to route
+     to supported AKS backend targets without requiring a separate
+     LoadBalancer Service in the ingress traffic path.
+
+Q6. Why do we need WAF if we already have Application Gateway?
+ANS: Application Gateway handles Layer 7 traffic routing, while WAF
+     provides additional protection against common web attacks.
+
+Q7. Why can SQL hostname resolution fail even when the Private Endpoint
+    exists?
+ANS: The Private DNS Zone may be missing, incorrectly linked to the VNet,
+     or the DNS record may not resolve to the Private Endpoint IP.
+
+
+======================================================================
+10. IMPORTANT TERMINOLOGY - QUICK REVISION
+======================================================================
+
+Application Gateway - Azure-managed Layer 7 application delivery
+                     service that handles HTTP/HTTPS traffic.
+
+WAF - Web Application Firewall that inspects HTTP/HTTPS requests
+      and protects applications against common web attacks.
+
+AGIC - Application Gateway Ingress Controller that monitors Kubernetes
+       resources and configures Azure Application Gateway.
+
+Ingress - Kubernetes resource that defines HTTP/HTTPS routing rules.
+
+Service - Kubernetes resource that provides stable network access
+          to selected application Pods.
+
+Pod - Kubernetes resource that runs one or more application containers.
+
+Azure CNI Overlay - AKS networking model where Pods receive addresses
+                    from a separate Pod CIDR.
+
+NSG - Azure network security resource that allows or denies network
+      traffic based on configured rules.
+
+Private Endpoint - Azure network interface with a private IP that
+                   provides private connectivity to an Azure service.
+
+Private DNS Zone - Provides private hostname resolution for Azure
+                   resources such as Azure SQL Private Endpoint.
+
+======================================================================
+11. INTERVIEW ANSWER - COMPLETE TRAFFIC FLOW
+======================================================================
+
+"If a user accesses our ICMS application, DNS first resolves the
+application domain to the Azure Application Gateway Public IP.
+
+The browser establishes an HTTPS connection with Application Gateway.
+The WAF inspects the incoming request and blocks traffic that matches
+configured security rules.
+
+Application Gateway then uses its listener and routing rules to identify
+the appropriate backend target.
+
+Inside AKS, AGIC continuously monitors Kubernetes Ingress resources
+and configures Application Gateway with the required routing rules,
+backend pools, HTTP settings and health probes.
+
+AGIC does not handle actual user traffic. Application Gateway forwards
+the request to the configured healthy frontend or backend target.
+
+The Angular frontend serves the application, and API requests are
+routed to the .NET backend.
+
+The .NET backend communicates with Azure SQL Database through its
+Private Endpoint using private DNS resolution and TCP 1433.
+
+During troubleshooting, I check Application Gateway backend health,
+WAF logs, AGIC logs, Kubernetes Pod and Service status, NSG rules,
+Private DNS resolution and Private Endpoint connectivity."
+
+======================================================================
+12. OFFICIAL MICROSOFT LEARN REFERENCES
+======================================================================
+
+1. Application Gateway Ingress Controller:
+   https://learn.microsoft.com/en-us/azure/application-gateway/
+   ingress-controller-overview
+
+2. Application Gateway Components:
+   https://learn.microsoft.com/en-us/azure/application-gateway/
+   application-gateway-components
+
+3. Application Gateway Infrastructure and NSG:
+   https://learn.microsoft.com/en-us/azure/application-gateway/
+   configuration-infrastructure
+
+4. Azure CNI Overlay:
+   https://learn.microsoft.com/en-us/azure/aks/
+   concepts-network-azure-cni-overlay
+
+5. AKS Networking:
+   https://learn.microsoft.com/en-us/azure/aks/concepts-network
+
+6. AGIC Troubleshooting:
+   https://learn.microsoft.com/en-us/azure/application-gateway/
+   ingress-controller-troubleshoot
+
+======================================================================
+IMPORTANT ARCHITECTURE NOTE
+======================================================================
+
+Our selected learning architecture uses:
+- Azure Application Gateway v2 with WAF.
+- Application Gateway Ingress Controller (AGIC).
+- AKS with Azure CNI Overlay.
+- Kubernetes Ingress and ClusterIP Services.
+- Angular frontend and .NET backend Pods.
+- Azure SQL Database with Private Endpoint.
+
+Before implementing this architecture, verify the supported AGIC
+backend connectivity model for the selected AKS networking configuration.
+
+Do not assume that Application Gateway can directly reach every
+Azure CNI Overlay Pod IP.
+
+======================================================================
+END OF NOTES
+======================================================================

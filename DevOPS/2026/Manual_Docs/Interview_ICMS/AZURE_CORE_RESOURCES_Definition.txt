@@ -1,0 +1,570 @@
+============================================================
+1. AZURE CORE RESOURCES
+============================================================
+
+1. RESOURCE GROUP
+   A Resource Group is a logical container used to organize and manage
+   related Azure resources such as Virtual Machines, VNets, Storage
+   Accounts and other services under a single group.
+
+2. AZURE SUBSCRIPTION
+   An Azure Subscription is a logical boundary used to manage Azure
+   resources, billing, costs and access permissions. All Azure
+   resources must belong to a subscription.
+
+3. MANAGEMENT GROUP
+   A Management Group is used to organize multiple Azure subscriptions
+   under a common hierarchy. It helps apply Azure Policies and access
+   permissions across multiple subscriptions.
+
+4. AZURE REGION
+   An Azure Region is a geographical location where Microsoft operates
+   its datacenters. We select a region while deploying Azure resources
+   based on latency, availability and business requirements.
+
+5. AVAILABILITY ZONE
+   An Availability Zone is a physically separate datacenter location
+   within an Azure Region. It helps protect applications from datacenter
+   failures by distributing resources across different zones.
+
+6. AZURE RESOURCE MANAGER (ARM)
+   Azure Resource Manager is the management layer used to create,
+   update, manage and delete Azure resources. It also handles resource
+   deployment, access control and policy enforcement.
+
+7. AZURE PORTAL
+   Azure Portal is a web-based interface used to create, configure,
+   monitor and manage Azure resources without using command-line tools.
+
+8. AZURE POLICY
+   Azure Policy is used to enforce organizational rules on Azure
+   resources. It helps ensure that resources follow company standards
+   related to security, compliance, regions and resource configurations.
+
+9. RESOURCE LOCK
+   A Resource Lock is used to prevent accidental deletion or modification
+   of important Azure resources. It supports two lock types:
+   CanNotDelete and ReadOnly.
+
+10. TAGS
+    Tags are key-value pairs used to organize Azure resources.
+    They help with cost tracking, resource identification, ownership
+    and environment classification.
+
+============================================================
+2. AZURE COMPUTE RESOURCES
+============================================================
+
+1. AZURE VIRTUAL MACHINE (VM)
+   An Azure Virtual Machine is a cloud-based server that provides
+   computing resources such as CPU, memory and storage. We can install
+   an operating system and run applications just like a physical server.
+
+2. VIRTUAL MACHINE SCALE SET (VMSS)
+   VM Scale Set allows us to create and manage multiple identical
+   Virtual Machines together. It can automatically increase or decrease
+   the number of VMs based on application load.
+
+3. AZURE APP SERVICE
+   Azure App Service is a Platform as a Service (PaaS) offering used
+   to host web applications and APIs without managing the underlying
+   Virtual Machines or operating system.
+
+4. AZURE FUNCTIONS
+   Azure Functions is a serverless compute service used to execute
+   small pieces of code in response to events or triggers.
+   We don't need to manage servers or maintain the infrastructure.
+
+5. AZURE CONTAINER INSTANCES (ACI)
+   Azure Container Instances allows us to run Docker containers
+   directly in Azure without creating or managing a Kubernetes cluster
+   or Virtual Machine.
+
+6. AZURE KUBERNETES SERVICE (AKS)
+   Azure Kubernetes Service is a managed Kubernetes service used to
+   deploy, manage and scale containerized applications.
+   Azure manages the Kubernetes control plane while we manage
+   the worker nodes and application workloads.
+
+7. AZURE CONTAINER APPS
+   Azure Container Apps is a managed service used to run containerized
+   applications without managing Kubernetes infrastructure.
+   It supports automatic scaling, including scaling based on incoming
+   requests and application events.
+
+8. AZURE BATCH
+   Azure Batch is a service used to run large-scale parallel and
+   high-performance computing workloads. It automatically manages
+   the compute resources required to execute batch jobs.
+
+9. AZURE VIRTUAL DESKTOP (AVD)
+   Azure Virtual Desktop is a desktop and application virtualization
+   service that allows users to access Windows desktops and applications
+   remotely from different devices.
+
+============================================================
+3. AZURE STORAGE RESOURCES
+============================================================
+
+1. AZURE STORAGE ACCOUNT
+   A Storage Account is a container that provides different types of
+   cloud storage services, including Blob Storage, File Shares,
+   Queues and Tables.
+
+2. AZURE BLOB STORAGE
+   Blob Storage is used to store large amounts of unstructured data
+   such as images, videos, documents, backups and application files.
+   It is commonly used for object storage.
+
+3. AZURE FILES
+   Azure Files provides fully managed file shares in the cloud.
+   Applications and Virtual Machines can access these shares using
+   protocols such as SMB and NFS.
+
+4. AZURE QUEUE STORAGE
+   Queue Storage is used to store messages between different
+   application components. It helps applications communicate
+   asynchronously without depending on each other directly.
+
+5. AZURE TABLE STORAGE
+   Table Storage is a NoSQL storage service used to store large amounts
+   of structured, non-relational data in a key-value format.
+
+6. AZURE MANAGED DISK
+   Azure Managed Disk provides block-level storage for Azure Virtual
+   Machines. It works like a physical hard disk attached to a server
+   and stores the VM's operating system or application data.
+
+7. AZURE DISK SNAPSHOT
+   A Disk Snapshot is a point-in-time copy of a Managed Disk.
+   It is used to preserve disk data and create new disks or recover
+   data when required.
+
+8. AZURE STORAGE LIFECYCLE MANAGEMENT
+   Storage Lifecycle Management automatically moves Blob data between
+   different access tiers or deletes old data based on predefined rules.
+   It helps reduce storage costs.
+
+============================================================
+4. AZURE DATABASE RESOURCES
+============================================================
+
+1. AZURE SQL DATABASE
+   Azure SQL Database is a fully managed relational database service
+   based on Microsoft SQL Server. Microsoft manages the underlying
+   infrastructure, backups, patching and database availability.
+
+2. AZURE SQL MANAGED INSTANCE
+   Azure SQL Managed Instance is a managed SQL Server database service
+   that provides high compatibility with on-premises SQL Server.
+   It supports many SQL Server features while Microsoft manages
+   the underlying infrastructure.
+
+3. AZURE DATABASE FOR POSTGRESQL
+   Azure Database for PostgreSQL is a managed relational database
+   service used to run PostgreSQL databases in Azure without managing
+   the underlying database server infrastructure.
+
+4. AZURE COSMOS DB
+   Azure Cosmos DB is a globally distributed NoSQL database service
+   designed for applications that require low latency, high availability
+   and automatic scalability.
+
+5. AZURE CACHE FOR REDIS
+   Azure Cache for Redis is an in-memory caching service used to store
+   frequently accessed data. It helps reduce database load and improve
+   application response times.
+
+============================================================
+5. AZURE NETWORKING RESOURCES
+============================================================
+
+1. VIRTUAL NETWORK (VNET)
+   A Virtual Network is a private network in Azure that allows Azure
+   resources such as Virtual Machines and AKS to communicate with
+   each other securely. It provides network isolation and IP addressing.
+
+2. SUBNET
+   A Subnet is a smaller network created inside a Virtual Network.
+   It helps divide the network into different sections based on
+   application requirements and security boundaries.
+
+3. IP ADDRESS
+   An IP Address is a unique numerical address assigned to a network
+   interface or resource. It is used to identify devices and allow
+   communication between different networks.
+
+4. PUBLIC IP ADDRESS
+   A Public IP Address allows an Azure resource to communicate with
+   the internet. It can be used for inbound connections, outbound
+   connectivity or both, depending on the resource configuration.
+
+5. PRIVATE IP ADDRESS
+   A Private IP Address is used for communication within a private
+   network. It allows Azure resources to communicate without exposing
+   their internal network addresses directly to the internet.
+
+6. NETWORK INTERFACE CARD (NIC)
+   A Network Interface Card is a virtual network interface attached
+   to a Virtual Machine. It connects the VM to a Virtual Network
+   and provides its private and optional public IP configuration.
+
+7. NETWORK SECURITY GROUP (NSG)
+   An NSG is used to control inbound and outbound network traffic
+   for Azure resources. It contains security rules that allow or
+   deny traffic based on IP addresses, ports and protocols.
+
+8. APPLICATION SECURITY GROUP (ASG)
+   An Application Security Group allows us to group Virtual Machine
+   network interfaces logically and use those groups in NSG rules.
+   It simplifies network security rule management.
+
+9. VNET PEERING
+   VNet Peering connects two Azure Virtual Networks through the
+   Microsoft backbone network. It allows resources in both networks
+   to communicate using private IP addresses.
+
+10. VNET-TO-VNET VPN
+    VNet-to-VNet VPN connects two Azure Virtual Networks using
+    VPN Gateways. It allows resources in different VNets to
+    communicate through encrypted VPN tunnels.
+
+11. VIRTUAL NETWORK GATEWAY
+    A Virtual Network Gateway is used to connect an Azure Virtual
+    Network to other networks. It supports VPN-based connectivity
+    and dedicated private connectivity through ExpressRoute.
+
+12. VPN GATEWAY
+    A VPN Gateway is a type of Virtual Network Gateway used to
+    establish encrypted connections between Azure and on-premises
+    networks or between different Azure Virtual Networks.
+
+13. EXPRESSROUTE
+    ExpressRoute provides a private network connection between
+    an on-premises datacenter and Microsoft Azure through a
+    connectivity provider without using the public internet.
+
+14. AZURE BASTION
+    Azure Bastion provides secure RDP and SSH access to Virtual
+    Machines through the Azure Portal or native clients without
+    requiring public IP addresses on those Virtual Machines.
+
+15. AZURE LOAD BALANCER
+    Azure Load Balancer distributes incoming network traffic across
+    multiple backend resources such as Virtual Machines.
+    It operates at Layer 4 (TCP/UDP) and helps improve availability
+    and scalability.
+
+16. APPLICATION GATEWAY
+    Azure Application Gateway is a web traffic load balancer that
+    operates at Layer 7 (HTTP/HTTPS). It supports URL-based routing,
+    SSL termination and Web Application Firewall (WAF) protection.
+
+17. AZURE FRONT DOOR
+    Azure Front Door is a global application delivery service that
+    routes HTTP/HTTPS traffic to backend applications across
+    different regions. It provides global load balancing, acceleration
+    and Web Application Firewall capabilities.
+
+18. NAT GATEWAY
+    Azure NAT Gateway provides outbound internet connectivity for
+    resources inside a Virtual Network. It translates private IP
+    addresses into public IP addresses without requiring public IPs
+    on individual Virtual Machines.
+
+19. AZURE FIREWALL
+    Azure Firewall is a managed, stateful network security service
+    used to inspect and control inbound, outbound and internal network
+    traffic based on configured security rules.
+
+20. AZURE FIREWALL POLICY
+    Azure Firewall Policy is used to centrally manage firewall rules
+    and security configurations. It can be associated with multiple
+    Azure Firewall instances.
+
+21. ROUTE TABLE (UDR)
+    A Route Table contains custom routing rules called User Defined
+    Routes (UDRs). It controls where network traffic is forwarded,
+    such as through Azure Firewall, a Virtual Network Gateway
+    or another network appliance.
+
+22. NETWORK ROUTE
+    A Network Route defines the next destination for network traffic.
+    Azure uses system routes, user-defined routes and BGP routes
+    to determine how packets travel between networks.
+
+23. AZURE DNS
+    Azure DNS is a hosting service used to manage DNS domains and
+    DNS records. It translates domain names into IP addresses
+    so applications and users can reach the required resources.
+
+24. AZURE PRIVATE DNS ZONE
+    Azure Private DNS Zone provides DNS name resolution within
+    private Virtual Networks. It allows Azure resources to communicate
+    using private domain names instead of IP addresses.
+
+25. PRIVATE ENDPOINT
+    A Private Endpoint provides a private IP address from a Virtual
+    Network to connect to a supported Azure service privately.
+    Traffic travels through Azure Private Link instead of accessing
+    the service's public endpoint.
+
+26. PRIVATE LINK
+    Azure Private Link provides private connectivity to Azure
+    services and supported customer-owned services through
+    Private Endpoints inside a Virtual Network.
+
+27. SERVICE ENDPOINT
+    A Service Endpoint extends a Virtual Network's identity to
+    supported Azure services. It allows resources in a subnet to
+    access those services over the Azure backbone network while
+    keeping the service endpoint public.
+
+28. AZURE DDOS PROTECTION
+    Azure DDoS Protection protects public-facing Azure resources
+    from Distributed Denial of Service attacks by detecting and
+    mitigating malicious traffic targeting network resources.
+
+29. WEB APPLICATION FIREWALL (WAF)
+    WAF protects web applications from common web-based attacks
+    such as SQL injection and cross-site scripting (XSS).
+    It inspects HTTP/HTTPS traffic and blocks malicious requests.
+
+30. AZURE TRAFFIC MANAGER
+    Azure Traffic Manager is a DNS-based traffic load balancing
+    service that directs users to different application endpoints
+    based on routing methods such as performance, priority and
+    geographic location.
+
+31. NETWORK WATCHER
+    Azure Network Watcher is a network monitoring and troubleshooting
+    service used to diagnose connectivity issues, inspect network
+    traffic and check routing between Azure resources.
+
+32. NETWORK SECURITY PERIMETER
+    Network Security Perimeter provides a security boundary for
+    supported Azure PaaS resources. It helps control public network
+    access to those services using access rules.
+
+============================================================
+6. AZURE IDENTITY AND ACCESS MANAGEMENT
+============================================================
+
+1. MICROSOFT ENTRA ID
+   Microsoft Entra ID is Microsoft's cloud-based identity and
+   access management service. It manages users, groups, applications
+   and authentication for accessing Azure and other services.
+
+2. ROLE-BASED ACCESS CONTROL (RBAC)
+   Azure RBAC is used to control who can access Azure resources
+   and what actions they can perform. Permissions are assigned
+   through roles at different scopes such as management groups,
+   subscriptions, resource groups and individual resources.
+
+3. MANAGED IDENTITY
+   Managed Identity provides an Azure-managed identity to a resource
+   so that it can securely access other Azure services without
+   storing usernames, passwords or client secrets in application code.
+
+4. SYSTEM-ASSIGNED MANAGED IDENTITY
+   A System-Assigned Managed Identity is created and managed along
+   with a particular Azure resource. Its lifecycle is directly linked
+   to that resource.
+
+5. USER-ASSIGNED MANAGED IDENTITY
+   A User-Assigned Managed Identity is created as a separate Azure
+   resource and can be attached to multiple Azure resources.
+   Its lifecycle is independent of the resources using it.
+
+6. SERVICE PRINCIPAL
+   A Service Principal is an identity used by an application,
+   automation tool or pipeline to authenticate with Microsoft Entra ID
+   and access Azure resources based on assigned permissions.
+
+7. AZURE KEY VAULT
+   Azure Key Vault is used to securely store and manage secrets,
+   encryption keys and certificates. Applications and services
+   can retrieve sensitive information without hardcoding it.
+
+8. AZURE KEY VAULT SECRET
+   A Key Vault Secret is a sensitive value stored securely in
+   Azure Key Vault, such as a database password, API key or
+   application connection string.
+
+============================================================
+7. AZURE SECURITY RESOURCES
+============================================================
+
+1. MICROSOFT DEFENDER FOR CLOUD
+   Microsoft Defender for Cloud is a cloud security management
+   service used to assess security posture, identify vulnerabilities
+   and detect potential threats across cloud resources.
+
+2. MICROSOFT SENTINEL
+   Microsoft Sentinel is a cloud-native Security Information and
+   Event Management (SIEM) and Security Orchestration, Automation
+   and Response (SOAR) service used to detect, investigate and
+   respond to security threats.
+
+3. AZURE DISK ENCRYPTION
+   Azure Disk Encryption helps protect the data stored on Virtual
+   Machine operating system and data disks by encrypting the disk
+   contents.
+
+4. AZURE CONFIDENTIAL COMPUTING
+   Azure Confidential Computing protects data while it is being
+   processed by using hardware-based trusted execution environments.
+
+============================================================
+8. AZURE MONITORING AND LOGGING RESOURCES
+============================================================
+
+1. AZURE MONITOR
+   Azure Monitor is the central monitoring service used to collect,
+   analyze and visualize metrics and logs from Azure resources.
+   It helps monitor resource health, performance and availability.
+
+2. LOG ANALYTICS WORKSPACE
+   A Log Analytics Workspace is a centralized location used to
+   collect and analyze log data from Azure resources.
+   We can use Kusto Query Language (KQL) to query and investigate logs.
+
+3. APPLICATION INSIGHTS
+   Application Insights is an application performance monitoring
+   service used to track application availability, response times,
+   failures, dependencies and user requests.
+
+4. AZURE ALERTS
+   Azure Alerts notify us when a particular condition is detected
+   in resource metrics or logs. They help identify issues such as
+   high CPU usage, low disk space or application failures.
+
+5. ACTION GROUP
+   An Action Group defines what action should be performed when
+   an Azure Monitor alert is triggered, such as sending an email,
+   SMS or triggering an automation workflow.
+
+6. DIAGNOSTIC SETTINGS
+   Diagnostic Settings allow us to send resource logs and metrics
+   to destinations such as Log Analytics Workspace, Storage Account
+   or Event Hubs for monitoring and troubleshooting.
+
+7. AZURE SERVICE HEALTH
+   Azure Service Health provides information about Azure service
+   outages, planned maintenance and service-related issues
+   that may affect our resources.
+
+8. AZURE RESOURCE HEALTH
+   Azure Resource Health provides information about the health
+   and availability of individual Azure resources.
+
+============================================================
+9. AZURE BACKUP AND DISASTER RECOVERY
+============================================================
+
+1. RECOVERY SERVICES VAULT
+   Recovery Services Vault is a storage and management resource
+   used by Azure Backup and Azure Site Recovery to manage backup
+   data and recovery operations for supported workloads.
+
+2. BACKUP VAULT
+   Backup Vault is a resource used by Azure Backup to store and
+   manage backup data for supported workloads, including certain
+   Azure PaaS services.
+
+3. AZURE BACKUP
+   Azure Backup is a managed backup service used to protect Azure
+   Virtual Machines, databases and other supported workloads.
+   It helps restore data when accidental deletion or data loss occurs.
+
+4. AZURE SITE RECOVERY
+   Azure Site Recovery is a disaster recovery service used to
+   replicate workloads to another location and recover them
+   during a major outage or regional failure.
+
+5. RECOVERY POINT
+   A Recovery Point is a saved point-in-time state of backed-up
+   or replicated data that can be used to restore a workload
+   to an earlier state.
+
+============================================================
+10. AZURE INTEGRATION AND AUTOMATION
+============================================================
+
+1. AZURE DEVOPS
+   Azure DevOps is a development and delivery platform that provides
+   services such as Repos, Pipelines, Boards, Test Plans and Artifacts
+   to manage the application development and deployment lifecycle.
+
+2. AZURE PIPELINES
+   Azure Pipelines is a CI/CD service used to automate application
+   builds, testing and deployments. It supports YAML-based pipelines
+   and deployments across different environments.
+
+3. AZURE ARTIFACTS
+   Azure Artifacts is a package management service used to create,
+   host and share packages such as NuGet, npm, Maven and Python
+   packages within an organization.
+
+4. AZURE REPOS
+   Azure Repos provides Git repositories and version control
+   capabilities to store source code and manage collaboration
+   between developers.
+
+5. AZURE LOGIC APPS
+   Azure Logic Apps is a workflow automation service used to
+   integrate different applications and services through
+   predefined triggers and actions.
+
+6. AZURE AUTOMATION ACCOUNT
+   Azure Automation Account is used to automate repetitive
+   administrative tasks through Runbooks, PowerShell scripts
+   and other automation capabilities.
+
+7. AZURE EVENT GRID
+   Azure Event Grid is an event-routing service used to deliver
+   notifications from one service to another whenever a particular
+   event occurs.
+
+8. AZURE SERVICE BUS
+   Azure Service Bus is a fully managed message broker used to
+   exchange messages between different application components.
+   It supports reliable asynchronous communication using queues
+   and topics.
+
+9. AZURE EVENT HUBS
+   Azure Event Hubs is a data streaming service used to collect
+   and process large volumes of real-time event data from
+   applications, devices and other systems.
+
+10. AZURE API MANAGEMENT (APIM)
+    Azure API Management is a service used to publish, secure,
+    manage and monitor APIs. It acts as a gateway between API
+    consumers and backend services.
+
+============================================================
+11. AZURE INFRASTRUCTURE AS CODE (IaC)
+============================================================
+
+1. ARM TEMPLATE
+   ARM Templates are JSON-based infrastructure deployment files
+   used to define Azure resources and their configurations.
+   They allow us to deploy infrastructure in a repeatable manner.
+
+2. BICEP
+   Bicep is a declarative infrastructure-as-code language used
+   to deploy Azure resources. It provides a simpler syntax than
+   traditional ARM JSON templates.
+
+3. TERRAFORM
+   Terraform is an infrastructure-as-code tool used to provision
+   and manage Azure resources through configuration files.
+   It helps automate infrastructure deployment and maintain
+   consistent environments.
+
+4. AZURE RESOURCE MANAGER TEMPLATE SPEC
+   Template Specs allow us to store and share ARM templates as
+   versioned resources in Azure. They help standardize and reuse
+   infrastructure deployments across teams.
+
+============================================================

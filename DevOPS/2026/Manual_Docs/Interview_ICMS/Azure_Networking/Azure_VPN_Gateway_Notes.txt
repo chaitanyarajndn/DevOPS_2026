@@ -1,0 +1,432 @@
+================================================================================
+                     AZURE VPN GATEWAY - TECHNICAL NOTES
+================================================================================
+
+01. WHAT IS AZURE VPN GATEWAY?
+--------------------------------------------------------------------------------
+- Azure VPN Gateway is a managed Azure networking service that establishes
+  encrypted connectivity between an Azure VNet and an on-premises network
+  over the public internet using IPsec (Internet Protocol Security) and
+  IKE (Internet Key Exchange).
+- WHY: Allows on-premises servers and Azure resources to communicate securely
+  using private IP addresses without exposing internal resources publicly.
+- HOW: The on-premises VPN device establishes an encrypted tunnel with Azure
+  VPN Gateway. Both networks can exchange traffic based on routing and
+  security configurations.
+- WHEN: Connecting data centres to Azure, remote administrator access,
+  connecting Azure VNets and providing backup connectivity for ExpressRoute.
+
+EXAMPLE:
+  On-premises Network : 192.168.1.0/24
+  Azure VNet           : 10.0.0.0/16
+  On-premises Server   : 192.168.1.10
+  Azure VM             : 10.0.1.10
+
+  VPN Gateway establishes secure connectivity between both networks.
+
+NOTE: VPN Gateway is an Azure Virtual Network Gateway resource deployed
+      inside a dedicated subnet called GatewaySubnet.
+
+================================================================================
+02. TYPES OF VPN CONNECTIONS
+--------------------------------------------------------------------------------
+1. SITE-TO-SITE (S2S) VPN
+   - Connects an entire on-premises network to an Azure VNet through an
+     IPsec/IKE encrypted tunnel over the public internet.
+   - Requires an on-premises VPN device (Firewall/Router) with a public IP.
+   - USE: Permanent connectivity between a company data centre and Azure.
+   Example: Data Centre <---- VPN Tunnel ----> Azure VNet
+
+2. POINT-TO-SITE (P2S) VPN
+   - Connects an individual laptop/computer to an Azure VNet using a VPN
+     client installed on the computer.
+   - Supports OpenVPN, IKEv2 and SSTP protocols.
+   - USE: Administrator accessing private Azure VMs while working remotely.
+   Example: Administrator Laptop <---- VPN ----> Azure VNet
+
+3. VNET-TO-VNET VPN
+   - Establishes an encrypted VPN connection between two Azure VNets.
+   - Requires VPN Gateways in both VNets.
+   - USE: Secure connectivity between two separate Azure networks.
+   Example: VNet-Production <---- VPN ----> VNet-Development
+
+REMEMBER:
+   S2S = Entire on-premises network to Azure.
+   P2S = Individual computer to Azure.
+   VNet-to-VNet = One Azure VNet to another Azure VNet.
+
+================================================================================
+03. AZURE VPN GATEWAY - REQUIRED COMPONENTS
+--------------------------------------------------------------------------------
+1. VIRTUAL NETWORK (VNet)
+   - Azure private network containing VMs and other resources. VPN Gateway
+     uses this VNet to provide connectivity to the on-premises network.
+
+2. GATEWAYSUBNET
+   - Dedicated subnet inside the VNet where Azure deploys VPN Gateway
+     instances. Name MUST be exactly GatewaySubnet.
+   - Microsoft recommends /27 or larger for most VPN Gateway deployments.
+   - Do not deploy application VMs or unrelated resources here.
+   Example: VNet 10.0.0.0/16 | GatewaySubnet 10.0.255.0/27
+
+3. VPN GATEWAY (Virtual Network Gateway)
+   - Actual Azure networking resource that establishes and manages VPN
+     connectivity using the GatewaySubnet and public IP address.
+
+4. PUBLIC IP ADDRESS
+   - Provides the public endpoint through which the on-premises VPN device
+     establishes the VPN tunnel. Production configurations use Standard
+     SKU and Static allocation.
+
+5. LOCAL NETWORK GATEWAY (LNG)
+   - Azure configuration resource representing the on-premises VPN device
+     and the private network address ranges behind it.
+   - Requires the on-premises VPN device public IP/FQDN and private
+     address prefixes. It does NOT establish the VPN tunnel itself.
+   Example: Public IP 20.50.60.70 | Address Space 192.168.1.0/24
+
+6. CONNECTION RESOURCE
+   - Defines connectivity between Azure VPN Gateway and Local Network Gateway.
+   - Includes connection type, shared key and other VPN settings.
+   - Shared key must match on both Azure and the on-premises VPN device.
+
+IMPORTANT DIFFERENCE:
+   VPN Gateway      = Azure-side VPN endpoint.
+   Local Network GW = Represents on-premises VPN device and its networks.
+   Connection       = Configuration connecting both gateway resources.
+
+================================================================================
+04. SITE-TO-SITE VPN - TRAFFIC FLOW
+--------------------------------------------------------------------------------
+  ON-PREMISES DATA CENTRE
+          |
+     Internal Servers
+          |
+   Network: 192.168.1.0/24
+          |
+   VPN DEVICE (Firewall/Router)
+          |
+     Public Internet
+          |
+   Encrypted IPsec/IKE Tunnel
+          |
+     AZURE VPN GATEWAY
+          |
+      GATEWAYSUBNET
+          |
+   AZURE VNET (10.0.0.0/16)
+          |
+      +---+---+
+      |       |
+   Subnet-1 Subnet-2
+      |       |
+    VM-1     VM-2
+
+HOW IT WORKS:
+1. On-premises VPN device initiates or responds to VPN tunnel negotiation.
+2. Azure VPN Gateway authenticates and establishes the IPsec/IKE tunnel.
+3. Both sides exchange routes using static configuration or BGP.
+4. Traffic destined for the remote network is routed through VPN Gateway.
+5. Azure VMs communicate with on-premises servers using private IPs,
+   subject to routing and network security rules.
+
+NOTE: Creating VPN Gateway alone does not establish S2S connectivity.
+      We also need Local Network Gateway, Connection resource and compatible
+      configuration on the on-premises VPN device.
+
+================================================================================
+05. AZURE PORTAL - VPN GATEWAY CREATION
+--------------------------------------------------------------------------------
+PORTAL: Azure Portal -> Search "Virtual Network Gateways" -> + Create
+
+PRE-REQUISITES:
+- Create Resource Group and VNet; create a dedicated GatewaySubnet.
+- Ensure Azure and on-premises address spaces do not overlap.
+
+A. PROJECT DETAILS
+   Subscription    : Select the subscription where gateway will be deployed.
+   Resource Group  : Select the resource group for the VPN Gateway.
+
+B. INSTANCE DETAILS
+   Name            : Unique gateway name (Example: vnet-prod-vpn-gateway).
+   Region          : Same Azure region as the target VNet.
+   Gateway Type    : VPN = VPN Gateway | ExpressRoute = ExpressRoute Gateway.
+   VPN Type        : Route-based or Policy-based.
+   Generation      : Generation1 or Generation2.
+
+   VPN TYPE DIFFERENCE:
+   Route-based:
+   - Uses routing information and traffic selectors to forward VPN traffic.
+   - Supports modern scenarios such as P2S, BGP and active-active.
+   - Recommended for most new deployments.
+
+   Policy-based:
+   - Uses configured IP address combinations (traffic selectors) to determine
+     which traffic passes through the VPN tunnel.
+   - Mainly used for compatibility with certain legacy VPN devices.
+   - New policy-based gateways cannot be created through Azure Portal.
+
+   GENERATION:
+   - Generation1 and Generation2 provide different gateway capabilities.
+   - Generation2 supports newer gateway capabilities and higher performance
+     options depending on the selected SKU.
+   - Prefer Generation2 when supported by the required SKU and features.
+
+C. SKU (PERFORMANCE, CAPACITY AND FEATURES)
+   Examples: VpnGw1, VpnGw2, VpnGw3, VpnGw4, VpnGw5.
+   AZ variants: VpnGw1AZ, VpnGw2AZ, VpnGw3AZ, VpnGw4AZ, VpnGw5AZ.
+
+   - AZ SKUs support Availability Zone deployment options in supported regions.
+   - Higher SKUs generally provide higher performance and capacity.
+   - Not every SKU supports every feature.
+   - Basic SKU has significant feature/performance limitations and is intended
+     for limited Dev/Test scenarios, not production.
+
+   RECOMMENDATION: Select SKU based on bandwidth, number of connections,
+   required features and availability requirements.
+
+D. VIRTUAL NETWORK
+   - Select the VNet where VPN Gateway will be deployed.
+   - GatewaySubnet must exist or be configured during deployment.
+
+E. PUBLIC IP ADDRESS
+   - Create a new or select an existing supported public IP.
+   - Provides the public endpoint for VPN connectivity.
+   - Production recommendation: Standard SKU + Static allocation.
+
+F. ACTIVE-ACTIVE MODE
+   Disabled:
+   - Active-standby gateway configuration; one instance handles traffic while
+     the other remains available for failover.
+   Enabled:
+   - Both gateway instances are active, each with its own public IP.
+   - On-premises VPN device must establish tunnels to both public IPs.
+   Recommendation: Consider active-active for production availability;
+   verify on-premises VPN device compatibility.
+
+G. CONFIGURE BGP (Border Gateway Protocol)
+   Disabled:
+   - Network routes are configured through static address prefixes.
+   Enabled:
+   - Dynamically exchanges routes between Azure and on-premises network.
+   - Useful for multiple networks or frequently changing routes.
+   Recommendation: Static routing for simple setups; BGP when dynamic
+   route exchange is required.
+
+H. REVIEW + CREATE
+   - Azure validates and deploys the selected configuration.
+   - Gateway deployment can take 45 minutes or more.
+
+================================================================================
+06. SITE-TO-SITE VPN - ADDITIONAL CONFIGURATION
+--------------------------------------------------------------------------------
+A. CREATE LOCAL NETWORK GATEWAY
+   Portal: Search "Local Network Gateways" -> + Create
+
+   Name          : Name of the Local Network Gateway.
+   Region        : Select appropriate Azure region.
+   Endpoint      : Public IP address or supported FQDN of on-premises VPN device.
+   Address Space : Private network prefixes available behind that device.
+
+   Example:
+   On-premises VPN Public IP : 20.50.60.70
+   On-premises Address Space : 192.168.1.0/24
+
+   NOTE: Local Network Gateway represents the remote network; it is not
+         the actual on-premises Firewall or Router.
+
+B. CREATE VPN CONNECTION
+   Portal: Virtual Network Gateways -> Select VPN Gateway -> Connections
+           -> + Add
+
+   Connection Type:
+   - Site-to-site (IPSec) = On-premises network to Azure.
+   - VNet-to-VNet          = One Azure VPN Gateway to another.
+
+   Virtual Network Gateway : Select Azure VPN Gateway.
+   Local Network Gateway   : Select previously created LNG.
+   Shared Key              : Configure matching pre-shared key on both sides.
+   IKE Protocol            : Select compatible IKE version; IKEv2 is commonly
+                             used for new configurations.
+   BGP                     : Enable when dynamic routing is required and
+                             configured on both sides.
+
+   After configuration -> Review + Create -> Create.
+
+C. ON-PREMISES VPN DEVICE CONFIGURATION
+   Network team must configure the physical/virtual VPN device.
+
+   Required information:
+   - Azure VPN Gateway public IP and on-premises VPN device public IP.
+   - Shared key, IPsec/IKE settings and network address prefixes.
+   - BGP settings, if enabled.
+
+   NOTE: Azure-side configuration alone is insufficient. Both sides must
+         have compatible VPN configurations.
+
+================================================================================
+07. IMPORTANT VPN GATEWAY CONCEPTS
+--------------------------------------------------------------------------------
+1. IPSEC (Internet Protocol Security)
+   - Secures IP communication by providing encryption and integrity protection
+     for VPN traffic.
+
+2. IKE (Internet Key Exchange)
+   - Negotiates security parameters and establishes security associations
+     between VPN endpoints. Versions include IKEv1 and IKEv2.
+
+3. SHARED KEY / PRE-SHARED KEY
+   - Secret configured on Azure VPN connection and on-premises VPN device.
+   - Both sides must use matching values for authentication.
+
+4. BGP (Border Gateway Protocol)
+   - Dynamically exchanges network routes between Azure and on-premises.
+   - Reduces the need to manually maintain network prefixes when routes change.
+
+5. ACTIVE-ACTIVE
+   - Both Azure gateway instances are active, each with a separate public IP.
+   - Both can establish VPN tunnels with the on-premises VPN device.
+
+6. ACTIVE-STANDBY
+   - One instance handles traffic; another is available for failover.
+   - Provides gateway redundancy without both instances actively handling traffic.
+
+7. ROUTE-BASED VPN
+   - Uses routing information to determine how traffic is forwarded.
+   - Supports modern scenarios including P2S, BGP and active-active.
+
+8. POLICY-BASED VPN
+   - Uses configured traffic selectors to determine which traffic is protected.
+   - Mainly used for compatibility with legacy VPN devices.
+   - Cannot be created through Azure Portal.
+
+================================================================================
+08. VPN GATEWAY TROUBLESHOOTING
+--------------------------------------------------------------------------------
+SCENARIO 1: VPN CONNECTION STATUS = NOT CONNECTED
+Possible causes: Incorrect shared key/public IP, IPsec/IKE mismatch,
+on-premises firewall blocking VPN traffic or VPN device unavailable.
+CHECK: Azure Gateway public IP, LNG public IP, shared key, IKE/IPsec settings,
+on-premises VPN device logs and required firewall rules.
+
+SCENARIO 2: VPN CONNECTED BUT AZURE VM IS NOT REACHABLE
+Possible causes: Incorrect network prefixes/routes, NSG blocking traffic,
+on-premises firewall rules or overlapping IP address ranges.
+CHECK: VM NIC effective routes, NSG inbound/outbound rules, LNG address
+prefixes, on-premises routing table and VPN connection status.
+
+SCENARIO 3: VPN CONNECTION SUDDENLY DISCONNECTS
+Possible causes: On-premises internet failure, VPN device restart/maintenance,
+IKE/IPsec negotiation failure or gateway maintenance.
+CHECK: VPN connection status, on-premises device logs, tunnel diagnostic
+logs, IKE diagnostic logs and gateway diagnostic logs.
+
+SCENARIO 4: BGP ROUTES NOT RECEIVED
+Possible causes: BGP configuration incorrect, peer IP mismatch, ASN mismatch
+or BGP peering session not established.
+CHECK: BGP configuration on both sides, peer status, advertised routes,
+learned routes and Route Diagnostic Logs.
+
+IMPORTANT: Connected VPN tunnel does not guarantee application connectivity.
+          Routing and network security configurations must also be correct.
+
+================================================================================
+09. MONITORING AND DIAGNOSTICS
+--------------------------------------------------------------------------------
+PORTAL: VPN Gateway -> Monitoring -> Metrics / Diagnostic Settings
+
+IMPORTANT DIAGNOSTIC LOG CATEGORIES:
+- GatewayDiagnosticLog : Gateway configuration changes and maintenance events.
+- TunnelDiagnosticLog  : VPN tunnel connection/disconnection events.
+- RouteDiagnosticLog   : Static route changes and BGP routing events.
+- IKEDiagnosticLog     : IKE/IPsec negotiation and related events.
+- P2SDiagnosticLog     : Point-to-Site connection diagnostic information.
+
+NOTE: Resource logs are not automatically stored in Log Analytics.
+      Configure Diagnostic Settings to send required logs to a Log Analytics
+      Workspace.
+
+INFRASTRUCTURE MONITORING:
+- VPN connection status and tunnel state changes.
+- BGP peer status and gateway throughput.
+- Configure alerts for connection failures.
+
+================================================================================
+10. IMPORTANT INTERVIEW QUESTIONS
+--------------------------------------------------------------------------------
+Q1. What is Azure VPN Gateway?
+A : Managed service establishing encrypted connectivity between Azure VNet
+    and on-premises network over the public internet using IPsec/IKE.
+
+Q2. What is GatewaySubnet?
+A : Dedicated subnet inside Azure VNet where managed VPN Gateway instances
+    are deployed.
+
+Q3. What is Local Network Gateway?
+A : Azure configuration resource representing the on-premises VPN device's
+    public IP and private network address ranges.
+
+Q4. VPN Gateway vs Local Network Gateway?
+A : VPN Gateway is the Azure-side VPN endpoint; Local Network Gateway
+    represents the remote on-premises VPN device and networks.
+
+Q5. Difference between S2S and P2S?
+A : S2S connects an entire on-premises network; P2S connects an individual
+    computer through a VPN client.
+
+Q6. Why does VPN Gateway need a public IP?
+A : It provides the public endpoint used by the remote VPN device to
+    establish the encrypted tunnel.
+
+Q7. Can we use VPN Gateway without Local Network Gateway?
+A : For typical S2S connectivity, LNG is required to represent the remote
+    network. P2S does not require it.
+
+Q8. VPN connected but VM unreachable. What would you check?
+A : Effective routes, NSG rules, on-premises firewall, network prefixes
+    and routing configurations on both sides.
+
+Q9. What is BGP used for?
+A : Dynamically exchanges network routes between Azure and on-premises,
+    reducing manual route management.
+
+Q10. What is active-active VPN Gateway?
+A  : Both Azure gateway instances are active, each having a separate public
+     IP. Both can establish VPN tunnels with the on-premises device.
+
+Q11. Can VPN Gateway connect two Azure VNets?
+A  : Yes, using VNet-to-VNet VPN connections with VPN Gateways in both VNets.
+
+Q12. Does creating VPN Gateway automatically establish connectivity?
+A  : No. S2S requires Local Network Gateway, Connection resource and
+     compatible configuration on the on-premises VPN device.
+
+Q13. Where do you check VPN Gateway diagnostic logs?
+A  : Configure Diagnostic Settings and send resource logs to Log Analytics.
+
+Q14. Which VPN type is recommended for new deployments?
+A  : Route-based VPN, because it supports modern scenarios such as P2S,
+     BGP and active-active configurations.
+
+================================================================================
+11. PRACTICAL INFRASTRUCTURE CHECKLIST
+--------------------------------------------------------------------------------
+BEFORE DEPLOYMENT:
+[ ] Confirm Azure/on-premises VNet address ranges do not overlap.
+[ ] Confirm on-premises VPN device compatibility.
+[ ] Select suitable VPN Gateway SKU and generation.
+[ ] Create GatewaySubnet.
+[ ] Plan public IP configuration.
+[ ] Decide active-active and BGP requirements.
+
+AFTER DEPLOYMENT:
+[ ] Verify VPN Gateway and Local Network Gateway configuration.
+[ ] Verify VPN Connection and matching shared key.
+[ ] Verify tunnel connectivity and route exchange.
+[ ] Test Azure VM <-> on-premises server connectivity.
+[ ] Check NSGs, firewalls and effective routes.
+[ ] Enable diagnostic logging and configure monitoring alerts.
+
+================================================================================
+END OF AZURE VPN GATEWAY NOTES
+================================================================================/

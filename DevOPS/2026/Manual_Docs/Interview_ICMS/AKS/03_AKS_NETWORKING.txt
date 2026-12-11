@@ -1,0 +1,291 @@
+```text
+============================================================
+                  TOPIC 03_AKS_NETWORKING
+============================================================
+
+1. AKS NETWORKING - BASIC ARCHITECTURE
+------------------------------------------------------------
+- AKS Worker Nodes are deployed inside an Azure Virtual Network.
+- Each Worker Node gets a private IP from its Azure Subnet.
+- Pods communicate with other Pods, Services and external
+  resources using the AKS networking configuration.
+- CNI (Container Network Interface) manages Pod IP allocation
+  and Pod network connectivity.
+
+BASIC FLOW:
+  Azure VNet
+      |
+      +---- AKS Subnet
+               |
+               +---- Worker Node 1 (Private IP)
+               |        |
+               |        +---- Frontend Pod (Pod IP)
+               |        +---- Backend Pod  (Pod IP)
+               |
+               +---- Worker Node 2 (Private IP)
+                        |
+                        +---- Application Pods
+
+2. AZURE CNI - NETWORKING MODELS
+------------------------------------------------------------
+Azure CNI provides different options for Pod IP allocation.
+
+A. AZURE CNI OVERLAY (Recommended for most scenarios)
+   - Worker Nodes get IPs from the Azure VNet Subnet.
+   - Pods get IPs from a separate Pod CIDR, not the VNet Subnet.
+   - Pod-to-Pod communication works inside the cluster.
+   - Outbound traffic to external networks uses Node IP through SNAT.
+   - External networks cannot directly reach Overlay Pod IPs.
+
+B. AZURE CNI POD SUBNET (Flat Networking)
+   - Worker Nodes get IPs from their Node Subnet.
+   - Pods get IPs from a separate Azure VNet Subnet.
+   - Pods can be directly reachable from connected networks,
+     subject to routing and security rules.
+
+C. AZURE CNI NODE SUBNET (Legacy)
+   - Worker Nodes and Pods get IPs from the same Azure Subnet.
+   - Consumes more VNet IP addresses.
+   - Legacy option; generally avoid for new designs.
+
+D. KUBENET (Legacy)
+   - Worker Nodes get IPs from the Azure VNet Subnet.
+   - Pods get IPs from a separate Pod CIDR.
+   - Uses routing rules (UDRs) to route Pod traffic.
+   - Retires on 31 March 2028; plan migration to Azure CNI Overlay.
+
+IMPORTANT:
+- Azure CNI is not one single IP allocation model.
+- Overlay and Flat networking have different IP requirements.
+- Do not confuse Pod CIDR with Service CIDR.
+
+3. IMPORTANT IP ADDRESS RANGES
+------------------------------------------------------------
+VNet CIDR:
+  - Private IP address range assigned to the Azure Virtual Network.
+  - Example: 10.0.0.0/16
+
+Subnet CIDR:
+  - IP range reserved for a subnet inside the VNet.
+  - Example: 10.0.1.0/24
+
+Node IP:
+  - Private IP assigned to an AKS Worker Node VM.
+
+Pod CIDR:
+  - IP range used for assigning Pod IP addresses.
+  - In Overlay, it is separate from the VNet Subnet.
+
+Service CIDR:
+  - IP range reserved for Kubernetes ClusterIP Services.
+  - These are virtual service IPs, not individual Pod IPs.
+
+DNS Service IP:
+  - IP used by Kubernetes DNS Service.
+  - Must be within the Service CIDR.
+
+IMPORTANT:
+- VNet, Subnet, Pod CIDR and Service CIDR must not overlap
+  where AKS networking requirements prohibit overlap.
+- Plan enough IP addresses for future nodes and Pods.
+
+4. KUBERNETES SERVICES
+------------------------------------------------------------
+A Service provides a stable IP address and DNS name to access
+a group of application Pods.
+
+A. ClusterIP (Default)
+   - Provides an internal IP within the AKS cluster.
+   - Used for communication between application components.
+   Example: Backend Service accessed by Frontend Pods.
+
+B. NodePort
+   - Opens a specific port on Worker Nodes.
+   - Application can be reached using Node IP + NodePort.
+   - Usually not preferred as a direct production entry point.
+
+C. LoadBalancer
+   - Creates an Azure Load Balancer resource.
+   - Provides an external or internal IP for application access.
+   - Used when direct Layer 4 exposure is required.
+
+D. ExternalName
+   - Maps a Kubernetes Service name to an external DNS name.
+   - Does not create a Load Balancer.
+
+EXAMPLE:
+  Frontend Pod
+       |
+       v
+  Backend ClusterIP Service
+       |
+       v
+  Backend Pods
+
+5. LOAD BALANCER vs INGRESS
+------------------------------------------------------------
+AZURE LOAD BALANCER:
+  - Layer 4 (TCP/UDP) load balancing.
+  - Distributes traffic using IP addresses and ports.
+  - Kubernetes Service type LoadBalancer creates the
+    corresponding Azure Load Balancer configuration.
+
+INGRESS:
+  - Layer 7 HTTP/HTTPS routing.
+  - Routes requests based on hostname or URL path.
+  - Requires an Ingress Controller or supported Gateway
+    implementation to process traffic.
+
+EXAMPLE:
+  https://app.example.com       ---> Frontend
+  https://api.example.com       ---> Backend
+
+  OR
+
+  https://example.com/          ---> Frontend
+  https://example.com/api       ---> Backend
+
+IMPORTANT:
+- Ingress is not itself a Load Balancer.
+- An Ingress Controller implements the routing rules.
+- Application Gateway can provide Layer 7 load balancing,
+  TLS termination and WAF integration.
+- Ingress Controller / Gateway choice depends on architecture.
+
+6. PRIVATE AKS & API SERVER ACCESS
+------------------------------------------------------------
+PUBLIC AKS:
+  - Kubernetes API Server has a public endpoint.
+  - Access can be restricted using Authorized IP Ranges.
+  - Network access and authentication are separate controls.
+
+PRIVATE AKS:
+  - Kubernetes API Server is accessed through a private endpoint.
+  - API Server communication stays on private connectivity.
+  - Administrators need network connectivity through VPN,
+    ExpressRoute, VNet peering or a suitable management network.
+  - Private DNS is required for name resolution.
+
+API SERVER VNET INTEGRATION:
+  - Provides private connectivity to the API Server through
+    a delegated subnet in the VNet.
+  - Available as an optional feature in AKS Standard.
+  - Preconfigured in AKS Automatic.
+
+IMPORTANT:
+- Private AKS does not mean application access must also be private.
+- API Server access and application traffic are separate.
+
+7. DNS IN AKS
+------------------------------------------------------------
+CoreDNS:
+  - Provides DNS-based service discovery inside Kubernetes.
+  - Resolves Kubernetes Service names into Service IP addresses.
+  - Helps Pods communicate using service names instead of
+    remembering Pod IP addresses.
+
+EXAMPLE:
+  Frontend Pod
+       |
+       | Request: backend-service
+       v
+  CoreDNS resolves service name
+       |
+       v
+  Backend ClusterIP Service
+       |
+       v
+  Backend Pod
+
+Azure DNS:
+  - Resolves Azure VNet and external DNS names.
+  - Azure Private DNS Zone supports private name resolution
+    for connected Azure networks.
+
+IMPORTANT:
+- CoreDNS = Kubernetes internal service discovery.
+- Azure DNS / Private DNS = Azure network DNS resolution.
+
+8. OUTBOUND TRAFFIC & NETWORK SECURITY
+------------------------------------------------------------
+OUTBOUND (EGRESS):
+  Traffic going from AKS Pods / Worker Nodes to external
+  destinations such as Internet, Azure services or on-premises.
+
+Common AKS outbound types:
+
+  A. Load Balancer
+     - Default outbound method in AKS Standard.
+     - Uses Azure Load Balancer public IP for outbound traffic.
+
+  B. NAT Gateway
+     - Provides outbound internet connectivity.
+     - Supports scalable SNAT connections.
+     - May cost money.
+
+  C. User Defined Routing (UDR)
+     - Routes outbound traffic through Azure Firewall
+       or another Network Virtual Appliance (NVA).
+     - Used when centralized traffic inspection and control
+       are required.
+     - Firewall may cost money.
+
+NETWORK SECURITY:
+  NSG:
+    - Azure-level network filtering.
+    - Controls traffic to/from Azure NICs and Subnets.
+
+  Network Policy:
+    - Controls traffic between Kubernetes Pods.
+    - Can restrict Pod-to-Pod and namespace communication.
+
+  Azure Firewall:
+    - Centralized network traffic filtering and inspection.
+    - Can control AKS outbound traffic through UDR.
+
+IMPORTANT:
+- NSG and Kubernetes Network Policy are different controls.
+- NAT Gateway provides outbound translation, not firewall inspection.
+- Ingress = Incoming traffic; Egress = Outgoing traffic.
+
+============================================================
+INTERVIEW QUICK REVISION
+============================================================
+Q1. What is Azure CNI?
+    It manages Pod IP allocation and network connectivity in AKS.
+
+Q2. Difference between Azure CNI Overlay and Pod Subnet?
+    Overlay uses a separate Pod CIDR; Pod Subnet assigns Pod IPs
+    from an Azure VNet Subnet.
+
+Q3. What is Service CIDR?
+    IP range reserved for Kubernetes ClusterIP Services.
+
+Q4. Difference between ClusterIP and LoadBalancer?
+    ClusterIP provides internal cluster access; LoadBalancer
+    exposes a Service through an Azure Load Balancer.
+
+Q5. Difference between Load Balancer and Ingress?
+    Load Balancer works at Layer 4; Ingress handles
+    Layer 7 HTTP/HTTPS routing.
+
+Q6. What is Private AKS?
+    An AKS cluster whose API Server is accessed through
+    private network connectivity.
+
+Q7. What is CoreDNS?
+    Kubernetes DNS service used for internal service discovery.
+
+Q8. Difference between NSG and Network Policy?
+    NSG filters Azure network traffic; Network Policy filters
+    traffic between Kubernetes Pods.
+
+Q9. How do you control AKS outbound traffic?
+    Using Load Balancer, NAT Gateway or UDR with Azure Firewall.
+
+Q10. What is the difference between Ingress and Egress?
+     Ingress = Incoming traffic.
+     Egress  = Outgoing traffic.
+
+============================================================
+```

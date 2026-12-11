@@ -1,0 +1,270 @@
+============================================================
+1. WHAT IS THE PERMISSION MODEL?
+============================================================
+
+When you create an Azure Key Vault, you need to decide:
+
+WHO can access the Key Vault?
+WHAT operations can they perform?
+WHICH secrets, keys or certificates can they access?
+
+Azure provides two permission models:
+
+1. Azure RBAC
+2. Vault Access Policy (Legacy)
+
+
+============================================================
+2. VAULT ACCESS POLICY
+============================================================
+
+Vault Access Policy is the older method of granting permissions
+to users, applications, service principals and managed identities.
+
+In this model, you directly select the permissions you want to
+grant to a particular identity.
+
+Example:
+
+Suppose you have an application running on an Azure VM.
+
+The application needs to retrieve a database password from Key Vault.
+
+You can configure:
+
+Identity        : VM's Managed Identity
+Secret Permission: Get
+Key Permission   : None
+Certificate      : None
+
+Now the VM's Managed Identity can retrieve secrets from Key Vault.
+
+It cannot create, update or delete secrets because you haven't
+granted those permissions.
+
+
+------------------------------------------------------------
+PERMISSION CATEGORIES IN VAULT ACCESS POLICY
+------------------------------------------------------------
+
+A. SECRET PERMISSIONS
+   Get       : Read/retrieve a secret
+   List      : List available secrets
+   Set       : Create or update a secret
+   Delete    : Delete a secret
+   Recover   : Recover a deleted secret
+   Backup    : Backup a secret
+   Restore   : Restore a secret
+   Purge     : Permanently delete a soft-deleted secret
+
+B. KEY PERMISSIONS
+   Get       : Retrieve key information
+   List      : List keys
+   Create    : Create a key
+   Update    : Update key properties
+   Delete    : Delete a key
+   Encrypt   : Encrypt data
+   Decrypt   : Decrypt data
+   Sign      : Sign data
+   Verify    : Verify a signature
+
+C. CERTIFICATE PERMISSIONS
+   Get       : Retrieve certificate
+   List      : List certificates
+   Create    : Create certificate
+   Import    : Import certificate
+   Delete    : Delete certificate
+   Update    : Update certificate properties
+
+
+------------------------------------------------------------
+HOW TO ASSIGN A VAULT ACCESS POLICY?
+------------------------------------------------------------
+
+Azure Portal
+   |
+   v
+Key Vault
+   |
+   v
+Access Policies
+   |
+   v
+Create / Add Access Policy
+   |
+   v
+Select Permissions
+   |
+   +---- Secret Permissions: Get, List
+   +---- Key Permissions: None
+   +---- Certificate Permissions: None
+   |
+   v
+Select Principal
+   |
+   +---- User
+   +---- Group
+   +---- Service Principal
+   +---- Managed Identity
+   |
+   v
+Create
+
+Now that identity has the selected permissions.
+
+
+============================================================
+3. AZURE RBAC PERMISSION MODEL
+============================================================
+
+In this model, instead of manually selecting individual
+permissions, you assign predefined Azure roles.
+
+Example:
+
+Your application needs to retrieve secrets from Key Vault.
+
+You assign:
+
+Role       : Key Vault Secrets User
+Principal  : VM Managed Identity
+Scope      : Key Vault
+
+Now the VM's Managed Identity can read secret contents.
+
+Other commonly used roles:
+
+Key Vault Administrator
+   : Full access to manage keys, secrets and certificates.
+
+Key Vault Secrets Officer
+   : Perform secret management operations.
+
+Key Vault Secrets User
+   : Read secret contents.
+
+Key Vault Reader
+   : Read metadata, but not secret contents.
+
+Key Vault Crypto Officer
+   : Manage keys.
+
+Key Vault Crypto User
+   : Perform cryptographic operations using keys.
+
+
+============================================================
+4. RBAC VS VAULT ACCESS POLICY
+============================================================
+
+Feature                 Azure RBAC          Access Policy
+------------------------------------------------------------
+Permission assignment   Predefined roles    Individual permissions
+Authorization system    Azure RBAC          Key Vault native model
+Scope                   Multiple scopes     Vault scope
+Identity support        Yes                 Yes
+Granular permissions    Through roles       Direct permissions
+Recommended             YES                 Legacy
+------------------------------------------------------------
+
+IMPORTANT SECURITY DIFFERENCE:
+
+With Vault Access Policy:
+
+A user having Contributor permissions on the Key Vault resource
+can potentially modify access policies and grant themselves
+access to secrets.
+
+With Azure RBAC:
+
+A normal Contributor cannot assign themselves Key Vault data
+access roles.
+
+Role assignment permissions are separately controlled.
+
+This provides better separation between resource management
+and data access management.
+
+
+============================================================
+5. WHAT SHOULD WE USE IN REAL PROJECTS?
+============================================================
+
+Prefer Azure RBAC.
+
+Example: Insurance Claims Management System
+
+Application:
+   Backend running on AKS
+
+Requirement:
+   Backend needs SQL database connection string from Key Vault.
+
+Implementation:
+
+   AKS Pod
+      |
+      v
+   Workload Identity
+      |
+      v
+   Microsoft Entra ID Authentication
+      |
+      v
+   Key Vault
+      |
+      v
+   Azure RBAC Authorization
+      |
+      v
+   Key Vault Secrets User
+      |
+      v
+   Retrieve Database Connection String
+
+No username/password needs to be hardcoded in the application.
+
+
+============================================================
+6. WHAT ARE THE RESOURCE ACCESS CHECKBOXES?
+============================================================
+
+These are visible separately in your screenshot.
+
+They are NOT the same as Vault Access Policies.
+
+Azure Virtual Machines for deployment:
+   Allows Azure VM deployment scenarios to access certificates
+   stored in Key Vault.
+
+Azure Resource Manager for template deployment:
+   Allows Azure Resource Manager template deployments to
+   retrieve secrets from Key Vault.
+
+Azure Disk Encryption for volume encryption:
+   Allows Azure Disk Encryption to access the required keys
+   or secrets from Key Vault.
+
+These options enable specific Azure service integration scenarios.
+They do not replace normal user/application permissions.
+
+
+============================================================
+INTERVIEW ANSWER
+============================================================
+
+Azure Key Vault provides two permission models: Azure RBAC
+and Vault Access Policy.
+
+In the Access Policy model, we directly assign permissions
+like Get, List, Set and Delete for secrets, keys and certificates
+to a particular user, application or managed identity.
+
+In the Azure RBAC model, we assign predefined roles such as
+Key Vault Secrets User or Key Vault Administrator.
+
+I prefer Azure RBAC because it provides centralized permission
+management and better separation between resource administration
+and data access.
+
+============================================================

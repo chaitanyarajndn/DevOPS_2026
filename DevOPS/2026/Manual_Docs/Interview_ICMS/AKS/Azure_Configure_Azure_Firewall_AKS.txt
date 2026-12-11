@@ -1,0 +1,303 @@
+============================================================
+AZURE FIREWALL WITH AKS – HUB & SPOKE ARCHITECTURE
+============================================================
+
+OBJECTIVE:
+Configure Azure Firewall to control both inbound and outbound traffic for an AKS cluster deployed in a Spoke VNet.
+
+1. ARCHITECTURE OVERVIEW
+------------------------------------------------------------
+HUB VNET:
+  VNet Address Space       : 10.0.0.0/16
+  AzureFirewallSubnet     : 10.0.1.0/26
+  Azure Firewall Private IP: 10.0.1.4
+  Azure Firewall Public IP : 20.10.10.10
+
+SPOKE VNET:
+  VNet Address Space       : 10.1.0.0/16
+  AKS Subnet               : 10.1.1.0/24
+  AKS Load Balancer IP     : 10.1.1.10 (Example)
+
+CONNECTIVITY:
+  - Hub VNet and Spoke VNet are connected using VNet Peering.
+  - Azure Firewall is deployed in the Hub VNet.
+  - AKS cluster is deployed in the Spoke VNet.
+  - AKS uses Azure Firewall for controlled outbound internet access.
+
+============================================================
+2. OUTBOUND CONNECTIVITY (AKS → INTERNET)
+============================================================
+
+REQUIREMENT:
+All outbound internet traffic from AKS should pass through Azure Firewall.
+We use UDR (User Defined Route) + Azure Firewall Rules.
+
+STEP 1: CREATE A ROUTE TABLE
+  Azure Portal → Search "Route Tables" → Create
+
+  Name          : rt-aks-spoke
+  Resource Group: Spoke Resource Group
+  Region        : Same region as AKS
+
+STEP 2: ADD A ROUTE
+  Open rt-aks-spoke → Settings → Routes → Add
+
+  Route Name          : route-to-firewall
+  Destination Type    : IP Addresses
+  Destination Address : 0.0.0.0/0
+  Next Hop Type       : Virtual Appliance
+  Next Hop Address    : 10.0.1.4
+
+  MEANING:
+  - 0.0.0.0/0 represents all IPv4 destinations.
+  - Virtual Appliance means traffic should be forwarded to a network appliance.
+  - 10.0.1.4 is the private IP of Azure Firewall.
+  - Therefore, outbound internet traffic is redirected to Azure Firewall.
+
+STEP 3: ASSOCIATE ROUTE TABLE WITH AKS SUBNET
+  Azure Portal → Spoke VNet → Settings → Subnets → Select AKS Subnet
+  → Route Table → Select rt-aks-spoke → Save.
+
+  RESULT:
+  Traffic leaving the AKS subnet for internet destinations follows
+  the UDR and reaches Azure Firewall.
+
+STEP 4: CONFIGURE AKS OUTBOUND TYPE
+  For a new AKS cluster using this routing architecture:
+
+  Outbound Type: userDefinedRouting
+
+  IMPORTANT:
+  - AKS must be configured to use User Defined Routing (UDR).
+  - AKS does not automatically configure outbound internet connectivity.
+  - The user must provide and maintain the required routing and egress setup.
+
+STEP 5: CONFIGURE AZURE FIREWALL RULES
+  Azure Portal → Azure Firewall → Associated Firewall Policy
+  → Rule Collection Groups → Add/Edit Rule Collection.
+
+  Example Application Rule:
+
+  Rule Collection Name : aks-outbound-rules
+  Priority             : 200
+  Action               : Allow
+  Rule Name            : allow-google
+  Source               : 10.1.1.0/24
+  Protocol             : HTTPS:443
+  Destination Type     : FQDN
+  Destination           : www.google.com
+
+  MEANING:
+  - UDR forwards traffic to Azure Firewall.
+  - Firewall checks the configured rules.
+  - If traffic matches an Allow rule, Firewall permits it.
+  - If no applicable rule allows the traffic, it is denied by default.
+
+OUTBOUND TRAFFIC FLOW:
+  AKS POD → AKS NODE → AKS SUBNET → ROUTE TABLE (UDR)
+  → AZURE FIREWALL PRIVATE IP (10.0.1.4)
+  → FIREWALL RULE CHECK → INTERNET
+
+IMPORTANT:
+  - Azure Firewall performs SNAT (Source Network Address Translation)
+    for outbound internet traffic.
+  - The external destination sees the Firewall Public IP as the
+    source IP.
+  - Configure the required AKS dependencies and FQDN/network rules.
+  - DNS resolution must also work correctly.
+
+============================================================
+3. INBOUND CONNECTIVITY (INTERNET → AKS)
+============================================================
+
+REQUIREMENT:
+External users should access an application running inside AKS
+through Azure Firewall.
+
+We use Azure Firewall DNAT (Destination Network Address Translation).
+
+ASSUMPTION:
+  - AKS application is exposed through an Internal Load Balancer.
+  - Internal Load Balancer IP: 10.1.1.10
+  - Azure Firewall Public IP : 20.10.10.10
+  - Application listens on HTTPS port 443.
+
+STEP 1: IDENTIFY AKS LOAD BALANCER PRIVATE IP
+
+  kubectl get svc -A
+
+  Example:
+  NAME       TYPE           CLUSTER-IP    EXTERNAL-IP
+  frontend   LoadBalancer   10.0.0.10     10.1.1.10
+
+  NOTE:
+  - For this example, 10.1.1.10 represents the Internal Load Balancer IP.
+  - The Internal Load Balancer receives traffic and forwards it
+    to the appropriate AKS application Pods.
+
+STEP 2: CONFIGURE DNAT RULE IN AZURE FIREWALL
+
+  Azure Portal → Azure Firewall → Firewall Policy
+  → Rule Collection Groups → DefaultDnatRuleCollectionGroup
+  → Add Rule Collection.
+
+  RULE COLLECTION:
+  Name          : aks-inbound-rules
+  Priority      : 200
+  Collection Type: DNAT
+  Action        : DNAT
+
+  DNAT RULE:
+  Rule Name         : aks-frontend-dnat
+  Source            : Trusted public IPs (or * for public access)
+  Protocol          : TCP
+  Destination Port  : 443
+  Destination       : Firewall Public IP (20.10.10.10)
+  Translated Address: 10.1.1.10
+  Translated Port   : 443
+
+  MEANING:
+  - External users access Azure Firewall Public IP.
+  - Firewall matches the incoming request against its DNAT rule.
+  - Firewall translates the destination IP and port.
+  - Traffic is forwarded to the AKS Internal Load Balancer.
+
+STEP 3: VERIFY CONNECTIVITY AND RETURN ROUTING
+
+  - Hub and Spoke VNet Peering must allow the required traffic.
+  - NSGs must allow the required inbound and outbound traffic.
+  - AKS Load Balancer must be healthy.
+  - Application Pods must be ready.
+  - Return traffic must follow a valid routing path.
+  - Check Firewall logs if traffic is not reaching AKS.
+
+INBOUND TRAFFIC FLOW:
+  EXTERNAL USER → INTERNET → FIREWALL PUBLIC IP (20.10.10.10)
+  → DNAT RULE → AKS INTERNAL LOAD BALANCER (10.1.1.10)
+  → AKS SERVICE → APPLICATION POD
+
+IMPORTANT:
+  - DNAT translates the destination address; it does not create
+    the required network routes or NSG permissions.
+  - Ensure the return traffic follows a compatible path.
+  - Asymmetric routing can cause connection failures.
+  - Restrict the DNAT source to trusted public IPs wherever possible.
+
+============================================================
+4. UNDERSTANDING THE DIFFERENCE
+============================================================
+
+OUTBOUND:
+  AKS → INTERNET
+
+  Configuration:
+  1. UDR on AKS Subnet.
+  2. Next Hop Type: Virtual Appliance.
+  3. Next Hop IP: Azure Firewall Private IP.
+  4. Application/Network Rules on Azure Firewall.
+
+  Purpose:
+  Route outbound traffic through Azure Firewall and control
+  which destinations AKS can access.
+
+INBOUND:
+  INTERNET → AKS
+
+  Configuration:
+  1. Azure Firewall DNAT Rule.
+  2. Firewall Public IP as destination.
+  3. AKS Load Balancer Private IP as translated destination.
+  4. Ensure correct routing, NSG and return traffic configuration.
+
+  Purpose:
+  Forward incoming traffic from the Firewall Public IP
+  to the AKS application.
+
+============================================================
+5. IMPORTANT AZURE FIREWALL CONCEPTS
+============================================================
+
+UDR:
+  User Defined Route decides where network traffic should go.
+  Example: 0.0.0.0/0 → Azure Firewall Private IP.
+
+DNAT:
+  Destination Network Address Translation changes the destination
+  IP address/port of incoming traffic.
+  Example: Firewall Public IP → AKS Load Balancer Private IP.
+
+SNAT:
+  Source Network Address Translation changes the source IP address.
+  Azure Firewall uses SNAT for outbound internet connections.
+
+APPLICATION RULE:
+  Controls outbound traffic based on FQDNs and protocols such as HTTP
+  and HTTPS.
+
+NETWORK RULE:
+  Controls traffic based on source/destination IP addresses,
+  ports and protocols.
+
+============================================================
+6. QUICK INTERVIEW REVISION
+============================================================
+
+Q: How do you route AKS outbound traffic through Azure Firewall?
+A: Associate a Route Table with the AKS subnet and configure
+   0.0.0.0/0 with Next Hop Type Virtual Appliance and Azure
+   Firewall's private IP. Configure AKS outbound type as
+   userDefinedRouting and allow required destinations through
+   Firewall Rules.
+
+Q: How do you control inbound traffic from the internet to AKS?
+A: Configure a DNAT rule on Azure Firewall to translate its
+   Public IP and port to the AKS Load Balancer's private IP
+   and application port.
+
+Q: What is the difference between UDR and DNAT?
+A: UDR controls traffic routing, whereas DNAT translates the
+   destination IP/port of incoming traffic.
+
+Q: Does DNAT alone guarantee inbound connectivity?
+A: No. Correct VNet peering, NSG rules, Load Balancer configuration
+   and return traffic routing are also required.
+
+Q: What happens if Azure Firewall does not have an Allow rule?
+A: Traffic is denied by default if no applicable rule permits it.
+
+Q: What happens to outbound traffic after passing through Firewall?
+A: Azure Firewall performs SNAT for outbound internet connections,
+   and the destination generally sees the Firewall Public IP.
+
+============================================================
+7. QUICK REVISION – REMEMBER THIS
+============================================================
+
+  OUTBOUND (AKS → INTERNET):
+  UDR + Azure Firewall Application/Network Rules + SNAT
+
+  INBOUND (INTERNET → AKS):
+  Azure Firewall DNAT + Correct Routing + NSG Permissions
+
+  UDR      = WHERE SHOULD TRAFFIC GO?
+  DNAT     = WHERE SHOULD INCOMING TRAFFIC BE FORWARDED?
+  SNAT     = WHAT SOURCE IP SHOULD THE DESTINATION SEE?
+  FIREWALL = SHOULD THIS TRAFFIC BE ALLOWED OR DENIED?
+
+============================================================
+MICROSOFT LEARN REFERENCES
+============================================================
+
+1. Azure Firewall with AKS:
+   https://learn.microsoft.com/en-us/azure/architecture/guide/aks/aks-firewall
+
+2. Limit AKS Egress Traffic:
+   https://learn.microsoft.com/en-us/azure/aks/limit-egress-traffic
+
+3. AKS Outbound Types:
+   https://learn.microsoft.com/en-us/azure/aks/egress-outboundtype
+
+4. Azure Firewall DNAT Configuration:
+   https://learn.microsoft.com/en-us/azure/firewall/tutorial-firewall-dnat-policy
+
+============================================================

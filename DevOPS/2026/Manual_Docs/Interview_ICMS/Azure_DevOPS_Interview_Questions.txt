@@ -1,0 +1,253 @@
+Q17. Your pipeline is stuck in the Queued state for 30 minutes. What will you check?
+
+I would first check whether the pipeline is waiting for an available agent.
+
+My troubleshooting steps:
+
+1. Check whether the selected agent pool has any available agents.
+2. Check whether the self-hosted agent is online or offline.
+3. Verify whether all available agents are busy running other jobs.
+4. Check whether the pipeline has any demands that the available agent cannot satisfy.
+5. Check parallel job limits and whether the organization has sufficient capacity.
+6. Check pipeline permissions to access the agent pool.
+
+If the agent is offline, I would troubleshoot and bring it back online.
+
+If all agents are busy, I would wait for an available agent or add more agents if required.
+
+
+Q18. Your self-hosted Azure DevOps agent suddenly goes offline during deployment. What will you do?
+
+I would first check whether the agent machine is running and whether the Azure DevOps agent service is healthy.
+
+My approach:
+
+1. Check VM status and CPU, memory and disk utilization.
+2. Check the Azure DevOps agent service.
+3. Review agent diagnostic logs to identify the reason for disconnection.
+4. Check network connectivity between the agent and Azure DevOps.
+5. Check whether the VM was restarted or shut down.
+6. Restart the agent service after fixing the issue.
+
+IMPORTANT:
+- If the deployment was interrupted, I would check whether any resources were partially deployed.
+- For Terraform, I would run terraform plan to understand the current infrastructure state before retrying.
+- I would not blindly rerun the deployment without checking its previous status.
+
+
+Q19. Your pipeline works on one agent but fails on another. How will you troubleshoot?
+
+This usually happens because the agents have different configurations or installed dependencies.
+
+I would check:
+
+1. TOOL VERSIONS:
+   - Compare Terraform, Azure CLI, Docker, kubectl and other tool versions.
+
+2. ENVIRONMENT VARIABLES:
+   - Check whether required environment variables are configured.
+
+3. PERMISSIONS:
+   - Verify access to repositories, Azure resources and Key Vault.
+
+4. NETWORK:
+   - Check proxy settings, firewall rules and connectivity.
+
+5. DEPENDENCIES:
+   - Check whether required packages and libraries are installed.
+
+6. LOGS:
+   - Compare successful and failed pipeline execution logs.
+
+MY APPROACH:
+I would maintain a standard agent configuration and use consistent tool versions across all self-hosted agents.
+
+
+Q20. A pipeline deployment completed successfully, but the application is using an older configuration. Why?
+
+I would check whether the latest configuration was actually deployed and whether the application is reading the updated configuration.
+
+Possible reasons:
+
+1. PIPELINE ARTIFACT:
+   - Pipeline may have deployed an older build artifact.
+
+2. CONFIGURATION:
+   - Wrong environment-specific configuration file may have been deployed.
+
+3. VARIABLE GROUP:
+   - Pipeline may be using an outdated variable or Key Vault secret.
+
+4. APPLICATION RESTART:
+   - Application may not have reloaded the updated configuration.
+
+5. CACHE:
+   - Application or configuration cache may still contain old values.
+
+6. DEPLOYMENT TARGET:
+   - Pipeline may have deployed to the wrong VM, App Service or environment.
+
+I would verify the deployed artifact, configuration values and application logs before redeploying.
+
+
+Q21. Your production deployment requires approval, but the approver is unavailable. How will you handle it?
+
+I would not bypass the Production approval process.
+
+My approach:
+
+1. Check whether another authorized approver is available.
+2. Follow the organization's backup approval or escalation process.
+3. Inform the deployment manager about the delay.
+4. Reschedule the deployment if no authorized approver is available.
+
+
+
+IMPORTANT:
+I would never approve my own Production deployment just to complete the release.
+
+Production changes must follow the organization's approval policy.
+
+
+Q22. Your pipeline is exposing sensitive variables in execution logs. How will you prevent it?
+
+I would first identify which variables are exposed and immediately stop further exposure.
+
+My approach:
+
+1. Stop or restrict the affected pipeline.
+2. Identify the exposed passwords, tokens or connection strings.
+3. Rotate or revoke the exposed credentials.
+4. Store secrets in Azure Key Vault.
+5. Use secret variables or Key Vault-linked Variable Groups.
+6. Avoid printing secrets using echo or debug commands.
+7. Restrict access to pipeline logs and variable groups.
+8. Use Gitleaks to detect accidentally committed secrets.
+
+IMPORTANT:
+Marking a variable as secret helps mask it in logs, but it does not make unsafe handling acceptable.
+
+
+Q23. A new code deployment requires a database schema change. How will you coordinate application and database deployment?
+
+I would coordinate database and application changes carefully because an incompatible database change can break the application.
+
+My approach:
+
+1. BACKUP:
+   - Take a database backup before making critical schema changes.
+
+2. DATABASE MIGRATION:
+   - Prepare and review the required database migration scripts.
+
+3. BACKWARD COMPATIBILITY:
+   - Make database changes compatible with the currently running application wherever possible.
+
+4. DATABASE DEPLOYMENT:
+   - Apply the database changes before deploying the application if the new application requires them.
+
+5. APPLICATION DEPLOYMENT:
+   - Deploy the new application version.
+
+6. VALIDATION:
+   - Test database connectivity and application functionality.
+
+7. ROLLBACK:
+   - Keep a rollback plan for both application and database changes.
+
+Example:
+Suppose we are adding a new column to the Claims table.
+
+I would add the column first, preferably as nullable or with a safe default, deploy the application that uses it, and remove old fields later after confirming they are no longer required.
+
+This approach reduces the risk of application downtime.
+
+
+Q24. Your pipeline is deploying successfully, but the application fails its health checks. What should happen next?
+
+A successful deployment does not always mean the application is working correctly.
+
+My approach:
+
+1. Check application health-check endpoint and deployment logs.
+2. Check application startup errors and configuration.
+3. Verify database and dependent service connectivity.
+4. Check CPU, memory and application response times.
+5. Check whether the new deployment introduced any issues.
+
+NEXT ACTION:
+
+If using Blue-Green deployment:
+- Do not switch production traffic to the new environment.
+- Keep traffic on the previous healthy environment.
+
+If using Canary deployment:
+- Stop increasing traffic to the new version.
+- Route traffic back to the previous version if required.
+
+If using Rolling deployment:
+- Stop further rollout.
+- Roll back unhealthy instances to the previous version.
+
+After fixing the issue, validate the application before continuing deployment.
+
+
+Q25. A developer force-pushed changes into the main branch, bypassing the normal review process. How will you prevent this?
+
+I would protect the main branch using Azure Repos branch policies.
+
+My approach:
+
+1. Enable branch policies on the main branch.
+2. Require Pull Requests for all changes.
+3. Configure mandatory reviewer approval.
+4. Enable Build Validation to run pipelines before merging.
+5. Prevent direct pushes to the main branch.
+6. Restrict Force Push permissions to authorized administrators only.
+7. Review branch permissions regularly.
+
+IMPORTANT:
+Branch policies alone are not enough if users have permission to bypass them.
+
+I would also restrict permissions to bypass policies and enforce the review process through repository security settings.
+
+
+Q26. Your pipeline has been compromised, and an unauthorized deployment was triggered. What immediate actions will you take?
+
+My first priority would be to stop the unauthorized deployment and prevent further damage.
+
+IMMEDIATE ACTIONS:
+
+1. STOP DEPLOYMENT:
+   - Cancel running pipelines.
+   - Disable or pause affected deployment pipelines if required.
+
+2. REVOKE ACCESS:
+   - Disable compromised user accounts or revoke suspicious access.
+   - Revoke compromised Service Principal credentials or tokens.
+
+3. SECURE CREDENTIALS:
+   - Rotate affected secrets and credentials.
+   - Review Azure Service Connections and Key Vault access.
+
+4. INVESTIGATE:
+   - Check Azure DevOps audit logs.
+   - Identify who triggered the deployment.
+   - Review code changes, pipeline YAML and deployment history.
+
+5. CHECK AZURE RESOURCES:
+   - Identify what was deployed or modified.
+   - Check for unauthorized resources, configuration changes or access permissions.
+
+6. RECOVERY:
+   - Restore the last known good application version or infrastructure configuration.
+   - Validate application and infrastructure health.
+
+7. PREVENTION:
+   - Enforce MFA and least-privilege access.
+   - Protect main branches.
+   - Restrict pipeline permissions.
+   - Review service connections and approval policies.
+
+IMPORTANT:
+I would not simply rerun the pipeline. First, I would understand the security impact and confirm that the environment is safe.

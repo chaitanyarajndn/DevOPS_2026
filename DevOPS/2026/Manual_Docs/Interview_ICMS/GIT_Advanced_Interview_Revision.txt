@@ -1,0 +1,703 @@
+```text
+=======================================================================
+          GIT ADVANCED INTERVIEW NOTES
+          CLOUD INFRASTRUCTURE / AZURE DEVOPS ENGINEER
+=======================================================================
+
+01. GIT RESET vs GIT REVERT vs GIT RESTORE
+-----------------------------------------------------------------------
+Q. How do you undo a Git commit?
+
+A. Git provides different ways to undo changes depending on whether
+   the commit is local or already pushed to the remote repository.
+
+1. GIT RESET
+   - Moves the current branch HEAD to an earlier commit.
+   - It changes the current branch history.
+   - Mainly useful for undoing local commits that have not been shared.
+
+   Three important options:
+
+   a) git reset --soft HEAD~1
+      - Removes the last commit from branch history.
+      - Keeps changes in the Staging Area.
+      - Useful when you want to modify and recommit changes.
+
+   b) git reset --mixed HEAD~1
+      - Removes the last commit from branch history.
+      - Keeps changes in the Working Directory.
+      - Removes changes from the Staging Area.
+      - DEFAULT reset behaviour.
+
+   c) git reset --hard HEAD~1
+      - Removes the last commit from branch history.
+      - Removes staged and unstaged changes from tracked files.
+      - Updates files to match the previous commit.
+      - WARNING: Can permanently discard uncommitted work.
+
+   Example:
+   git log --oneline
+   git reset --soft HEAD~1
+
+2. GIT REVERT
+   - Creates a NEW commit that reverses the changes introduced by
+     an earlier commit.
+   - Does not remove the original commit from history.
+   - Preferred when the commit has already been pushed or shared.
+   - Safe for collaborative branches such as main.
+
+   Example:
+   git revert HEAD
+   git revert <commit-id>
+   git push origin main
+
+3. GIT RESTORE
+   - Used to discard working directory changes or unstage files.
+   - Does not move HEAD or change branch history.
+
+   Examples:
+   git restore main.tf                 (Discard unstaged changes)
+   git restore --staged main.tf        (Unstage file, keep changes)
+   git restore --source=HEAD~1 main.tf (Restore file from old commit)
+
+INTERVIEW DIFFERENCE:
+   RESET   = Moves branch history backward.
+   REVERT  = Creates a new commit to reverse an old commit.
+   RESTORE = Restores file contents / staging state.
+
+REAL-WORLD SCENARIO:
+   You pushed incorrect Terraform NSG configuration to main.
+   Best approach: git revert <commit-id>
+   Reason: It preserves shared history and creates a reversal commit.
+
+-----------------------------------------------------------------------
+02. GIT COMMIT --AMEND
+-----------------------------------------------------------------------
+Q. You committed changes but forgot to include one file. What will
+   you do without creating another separate commit?
+
+   git add missing-file.tf
+   git commit --amend
+
+   - Replaces the previous commit with a new amended commit.
+   - Can include additional staged changes.
+   - Can also modify the previous commit message.
+
+   Change only the commit message:
+   git commit --amend -m "Updated network configuration"
+
+   IMPORTANT:
+   - Amend changes the commit ID.
+   - Avoid amending commits already shared with other team members.
+   - If the previous commit was pushed, amending requires history
+     rewriting and potentially a force push.
+
+-----------------------------------------------------------------------
+03. GIT CHERRY-PICK
+-----------------------------------------------------------------------
+Q. What is Cherry-pick? When do you use it?
+
+   - Cherry-pick applies the changes introduced by a specific commit
+     from another branch to your current branch.
+   - It creates a new commit on the current branch.
+   - Unlike merge, it does not bring the entire branch history.
+
+   Example scenario:
+   You have a bug fix in the DEV branch, but you need the same fix
+   in the PROD maintenance branch.
+
+   Commands:
+   git log --oneline dev
+   git switch prod
+   git cherry-pick <commit-id>
+   git push origin prod
+
+   Multiple commits:
+   git cherry-pick <commit1> <commit2>
+
+   Abort cherry-pick:
+   git cherry-pick --abort
+
+   Continue after resolving conflict:
+   git add .
+   git cherry-pick --continue
+
+   WHEN TO USE:
+   - Applying an urgent bug fix to another branch.
+   - Backporting a specific fix to a maintenance branch.
+   - Selecting specific changes instead of merging everything.
+
+   IMPORTANT:
+   Cherry-pick creates a new commit ID. The original commit remains
+   in its original branch.
+
+-----------------------------------------------------------------------
+04. GIT MERGE
+-----------------------------------------------------------------------
+Q. What is Git Merge?
+
+   - Merge combines changes from one branch into another branch.
+   - It integrates branch-level changes.
+   - It preserves the existing commit history.
+
+   Example:
+   git switch main
+   git merge feature/vnet-update
+
+   Two important merge types:
+
+   1. FAST-FORWARD MERGE
+      - Happens when the target branch has not moved ahead
+        independently since the feature branch was created.
+      - Git simply moves the target branch pointer forward.
+      - No additional merge commit is required.
+
+   2. THREE-WAY MERGE
+      - Happens when both branches have new commits.
+      - Git uses the common ancestor and both branch tips.
+      - It combines their changes.
+      - A merge commit is normally created.
+
+   Merge without creating a fast-forward:
+   git merge --no-ff feature/vnet-update
+
+   Abort an ongoing merge:
+   git merge --abort
+
+   WHEN TO USE:
+   - Integrating an approved feature branch into main.
+   - Preserving branch development history.
+   - Integrating multiple infrastructure changes.
+
+-----------------------------------------------------------------------
+05. GIT REBASE
+-----------------------------------------------------------------------
+Q. What is Git Rebase?
+
+   - Rebase moves or replays your branch commits on top of another
+     branch's latest commit.
+   - It creates new commits with new commit IDs.
+   - It helps maintain a cleaner, more linear commit history.
+
+   SCENARIO:
+   You created feature/vnet branch from main.
+   Meanwhile, other engineers merged changes into main.
+   You want to update your feature branch with the latest main.
+
+   Commands:
+   git switch feature/vnet
+   git fetch origin
+   git rebase origin/main
+
+   Result:
+   Your feature commits are replayed on top of the latest main.
+
+   If conflict occurs:
+   1. Resolve the conflict.
+   2. git add <file>
+   3. git rebase --continue
+
+   Abort:
+   git rebase --abort
+
+   Skip current problematic commit:
+   git rebase --skip
+
+   INTERACTIVE REBASE:
+   git rebase -i HEAD~3
+
+   Used to:
+   - Reorder commits.
+   - Squash multiple commits into one.
+   - Reword commit messages.
+   - Edit or drop commits.
+
+   IMPORTANT:
+   - Rebase rewrites commit history.
+   - Avoid rebasing shared branches without team coordination.
+   - After rebasing an already-pushed feature branch, a force push
+     may be required. Prefer --force-with-lease over --force.
+
+-----------------------------------------------------------------------
+06. GIT MERGE vs REBASE vs CHERRY-PICK
+-----------------------------------------------------------------------
+MERGE:
+   - Combines branch-level changes.
+   - Preserves existing commit history.
+   - Can create a merge commit.
+
+REBASE:
+   - Replays commits on a new base.
+   - Creates new commit IDs.
+   - Produces a linear history when using ordinary rebase.
+
+CHERRY-PICK:
+   - Applies selected commit-level changes.
+   - Creates new commits.
+   - Does not merge the entire source branch.
+
+INTERVIEW SHORTCUT:
+   Merge       = Combine branches.
+   Rebase      = Replay commits on a new base.
+   Cherry-pick = Apply selected commits.
+
+-----------------------------------------------------------------------
+07. GIT FETCH vs GIT PULL
+-----------------------------------------------------------------------
+Q. What is the difference between Git Fetch and Git Pull?
+
+1. GIT FETCH
+   - Downloads new commits and references from the remote repository.
+   - Updates remote-tracking branches such as origin/main.
+   - Does NOT automatically merge changes into your current branch.
+   - Useful when you want to inspect remote changes before integrating.
+
+   Command:
+   git fetch origin
+
+   Check incoming changes:
+   git log HEAD..origin/main --oneline
+   git diff HEAD origin/main
+
+   Integrate later:
+   git merge origin/main
+
+2. GIT PULL
+   - First fetches changes from the remote repository.
+   - Then integrates them into your current branch.
+   - Integration can happen through merge or rebase depending
+     on the pull strategy/configuration.
+
+   Commands:
+   git pull origin main
+   git pull --rebase origin main
+
+COMPARISON:
+   Fetch = Download changes only.
+   Pull  = Fetch + Integrate changes.
+
+REAL-WORLD SCENARIO:
+   Before updating your local Terraform repository, you want to
+   inspect what another engineer has pushed.
+
+   git fetch origin
+   git log HEAD..origin/main --oneline
+   git diff HEAD origin/main
+
+   After reviewing:
+   git merge origin/main
+
+IMPORTANT:
+   git pull does not always create a merge commit.
+   If fast-forward is possible, it can simply move the branch pointer.
+   If pull.rebase is configured, it can use rebase instead.
+
+-----------------------------------------------------------------------
+08. HOW TO RESOLVE GIT MERGE CONFLICT?
+-----------------------------------------------------------------------
+Q. Two engineers modified the same Terraform file and Git cannot
+   automatically merge their changes. How will you resolve it?
+
+   WHY CONFLICT OCCURS:
+   - Both branches modify overlapping parts of the same file.
+   - One engineer modifies a line while another deletes it.
+   - Git cannot determine which version should be retained.
+
+   PRACTICAL SCENARIO:
+   Engineer A changes:
+   vm_size = "Standard_B2s"
+
+   Engineer B changes:
+   vm_size = "Standard_D2s"
+
+   Both changes are in the same location.
+
+   STEP 1: Update your branch
+   git fetch origin
+   git switch feature/vnet
+   git merge origin/main
+
+   STEP 2: Check conflicting files
+   git status
+
+   STEP 3: Open the conflicting file.
+
+   Git may show:
+
+   <<<<<<< HEAD
+   vm_size = "Standard_B2s"
+   =======
+   vm_size = "Standard_D2s"
+   >>>>>>> origin/main
+
+   MEANING:
+   <<<<<<< HEAD       = Your current branch version.
+   =======            = Separator between the two versions.
+   >>>>>>> origin/main = Incoming branch version.
+
+   STEP 4: Discuss the intended configuration with the team.
+   Select the correct value or combine both changes if appropriate.
+
+   Final result:
+   vm_size = "Standard_D2s"
+
+   STEP 5: Remove all conflict markers and save the file.
+
+   STEP 6: Mark the conflict as resolved.
+   git add main.tf
+
+   STEP 7: Complete the merge.
+   git commit
+
+   STEP 8: Push the resolved changes.
+   git push origin feature/vnet
+
+   USEFUL COMMANDS:
+   git status                 (Check conflicted files)
+   git diff                   (Inspect conflict changes)
+   git diff --check           (Check whitespace errors)
+   git mergetool              (Open configured merge tool)
+   git merge --abort          (Cancel merge)
+
+IMPORTANT:
+   Never blindly accept "ours" or "theirs" in Terraform files.
+   Review the actual infrastructure configuration before resolving.
+
+-----------------------------------------------------------------------
+09. CONFLICT RESOLUTION DURING REBASE
+-----------------------------------------------------------------------
+Q. Is resolving conflicts during rebase different from merge?
+
+   YES. The resolution process is similar, but completion is different.
+
+   Commands:
+   git switch feature/vnet
+   git rebase origin/main
+
+   If conflict occurs:
+
+   git status
+   (Open file and manually resolve conflict)
+   git add main.tf
+   git rebase --continue
+
+   To cancel:
+   git rebase --abort
+
+   To skip the problematic commit:
+   git rebase --skip
+
+IMPORTANT DIFFERENCE:
+   Merge conflict completion = git commit / git merge --continue
+   Rebase conflict completion = git rebase --continue
+
+-----------------------------------------------------------------------
+10. GIT STASH
+-----------------------------------------------------------------------
+Q. You are working on Terraform changes but suddenly need to switch
+   to another branch for an urgent production issue. Your changes
+   are not ready to commit. What will you do?
+
+   Answer: Use Git Stash.
+
+   - Temporarily saves uncommitted changes.
+   - Cleans the working directory so you can switch branches.
+   - Can be used to save tracked staged and unstaged changes.
+
+   Commands:
+   git stash
+   git stash list
+   git stash apply
+   git stash pop
+   git stash drop
+   git stash clear
+
+   Include untracked files:
+   git stash -u
+
+   Save with description:
+   git stash push -m "WIP Terraform network changes"
+
+   DIFFERENCE:
+   apply = Applies stash but keeps it in stash list.
+   pop   = Applies stash and removes it if application succeeds.
+
+-----------------------------------------------------------------------
+11. GIT REFLOG
+-----------------------------------------------------------------------
+Q. You accidentally performed git reset --hard and lost your last
+   commit. Can you recover it?
+
+   Answer: Yes, potentially through Git Reflog.
+
+   - Reflog records updates to local references such as HEAD.
+   - It helps locate previous positions of branch pointers.
+   - Useful for recovering commits after reset or rebase.
+
+   Commands:
+   git reflog
+
+   Example:
+   abc1234 HEAD@{0}: reset: moving to HEAD~1
+   xyz5678 HEAD@{1}: commit: Updated VNet configuration
+
+   Recover previous state:
+   git reset --hard xyz5678
+
+   IMPORTANT:
+   - Reflog is local, not a shared remote history.
+   - Entries expire according to reflog settings.
+   - Unreachable objects may eventually be garbage-collected.
+   - Check the correct commit before running reset --hard.
+
+-----------------------------------------------------------------------
+12. GIT TAGS
+-----------------------------------------------------------------------
+Q. What are Git Tags?
+
+   - Tags are references used to mark specific commits.
+   - Commonly used for application and infrastructure releases.
+
+   Lightweight tag:
+   git tag v1.0
+
+   Annotated tag:
+   git tag -a v1.0 -m "Production release 1.0"
+
+   List tags:
+   git tag
+
+   Push tag:
+   git push origin v1.0
+
+   Push all tags:
+   git push origin --tags
+
+   Delete local tag:
+   git tag -d v1.0
+
+   Delete remote tag:
+   git push origin --delete v1.0
+
+   REAL-WORLD:
+   v1.0 = Initial production infrastructure release.
+   v1.1 = Updated networking configuration.
+   v1.2 = Updated AKS infrastructure.
+
+-----------------------------------------------------------------------
+13. GIT LOG / GIT DIFF / GIT SHOW
+-----------------------------------------------------------------------
+   git log
+   - Shows commit history.
+
+   git log --oneline
+   - Shows compact commit history.
+
+   git log --oneline --graph --all
+   - Shows branch and commit relationships graphically.
+
+   git show <commit-id>
+   - Shows details of a particular commit.
+
+   git diff
+   - Shows unstaged changes.
+
+   git diff --staged
+   - Shows staged changes.
+
+   git diff main..feature
+   - Compares the two branch tips.
+
+   git blame main.tf
+   - Shows who last modified each line and the corresponding commit.
+
+-----------------------------------------------------------------------
+14. GIT FORCE PUSH vs FORCE-WITH-LEASE
+-----------------------------------------------------------------------
+Q. What is Force Push?
+
+   - Force push updates a remote branch even when the update is
+     not a normal fast-forward.
+   - It can overwrite remote branch history.
+
+   Command:
+   git push --force origin feature/vnet
+
+   PROBLEM:
+   If another engineer has pushed commits, force push may overwrite
+   their work on the remote branch.
+
+   Safer alternative:
+   git push --force-with-lease origin feature/vnet
+
+   - Checks that the remote branch is still at the expected commit.
+   - Refuses the push if the remote has changed unexpectedly.
+
+   IMPORTANT:
+   Force push should generally be avoided on shared main branches.
+
+-----------------------------------------------------------------------
+15. GIT IGNORE
+-----------------------------------------------------------------------
+Q. What is .gitignore?
+
+   - .gitignore specifies intentionally untracked files that Git
+     should ignore.
+   - Commonly used for temporary files, local configuration,
+     logs and generated files.
+
+   Example .gitignore:
+
+   .terraform/
+   *.tfstate
+   *.tfstate.backup
+   .env
+   *.log
+
+   IMPORTANT:
+   - .gitignore does not automatically stop tracking files
+     that are already tracked.
+   - To stop tracking an existing file without deleting it locally:
+
+   git rm --cached terraform.tfstate
+   git commit -m "Stop tracking Terraform state"
+
+   - Never commit Terraform state files or secrets to Git.
+
+-----------------------------------------------------------------------
+16. GIT BISect
+-----------------------------------------------------------------------
+Q. You don't know which commit introduced a bug. How will you find it?
+
+   Answer: Use Git Bisect.
+
+   - Uses binary search to identify the commit that introduced
+     a problem.
+   - Requires a known good commit and a known bad commit.
+
+   Commands:
+   git bisect start
+   git bisect bad
+   git bisect good <good-commit-id>
+
+   Git checks an intermediate commit.
+   Test the application or infrastructure code.
+
+   If commit is good:
+   git bisect good
+
+   If commit is bad:
+   git bisect bad
+
+   Finish:
+   git bisect reset
+
+   USE CASE:
+   Terraform pipeline was working last week but started failing
+   after a recent code change. Bisect can help identify the
+   problematic commit.
+
+=======================================================================
+17. MOST IMPORTANT INTERVIEW SCENARIOS
+=======================================================================
+
+Q1. You committed incorrect code but haven't pushed it. What will
+    you use?
+    Answer: git reset --soft HEAD~1 or --mixed, depending on whether
+    you want to retain the staged changes.
+
+Q2. You pushed incorrect code to main. How will you undo it?
+    Answer: git revert <commit-id>.
+
+Q3. You want to apply only one commit from DEV to PROD.
+    Answer: git cherry-pick <commit-id>.
+
+Q4. You want to update your feature branch with the latest main.
+    Answer: git fetch origin followed by git rebase origin/main
+    or git merge origin/main.
+
+Q5. You want to check remote changes without integrating them.
+    Answer: git fetch.
+
+Q6. You accidentally deleted your last commit using reset --hard.
+    Answer: Check git reflog and recover the previous commit.
+
+Q7. Two engineers changed the same Terraform file.
+    Answer: Resolve the merge conflict manually, stage the resolved
+    file and complete the merge.
+
+Q8. You need to switch branches but have uncommitted changes.
+    Answer: git stash.
+
+Q9. You want to combine your last three commits into one.
+    Answer: git rebase -i HEAD~3.
+
+Q10. You want to undo a pushed commit without rewriting history.
+     Answer: git revert.
+
+Q11. Your local branch is behind the remote branch.
+     Answer: git fetch followed by merge or rebase.
+
+Q12. You want to identify which commit introduced a problem.
+     Answer: git bisect.
+
+=======================================================================
+18. QUICK REVISION – COMMAND CHEAT SHEET
+=======================================================================
+
+UNDO / RECOVERY:
+git reset --soft HEAD~1       = Undo commit, keep staged changes
+git reset HEAD~1              = Undo commit, keep unstaged changes
+git reset --hard HEAD~1       = Undo commit and discard tracked changes
+git revert <commit-id>        = Create a commit reversing old changes
+git restore <file>            = Discard unstaged file changes
+git restore --staged <file>   = Unstage file
+git commit --amend            = Replace last commit
+
+BRANCH / HISTORY:
+git branch                    = List branches
+git switch <branch>           = Switch branch
+git merge <branch>            = Merge branch
+git rebase <branch>           = Replay commits on new base
+git cherry-pick <commit-id>   = Apply selected commit
+git rebase -i HEAD~3          = Edit last three commits
+git reflog                    = Check local reference history
+
+REMOTE:
+git fetch origin              = Download remote changes
+git pull origin main          = Fetch + integrate
+git pull --rebase origin main = Fetch + rebase
+git push origin main          = Push local commits
+git push --force-with-lease   = Safer force push
+
+CONFLICT:
+git status                    = Identify conflicts
+git diff                      = Inspect changes
+git add <file>                = Mark resolved file
+git merge --continue          = Complete merge
+git merge --abort             = Abort merge
+git rebase --continue         = Continue rebase
+git rebase --abort            = Abort rebase
+git cherry-pick --continue    = Continue cherry-pick
+
+TEMPORARY CHANGES:
+git stash                     = Save uncommitted changes
+git stash -u                  = Include untracked files
+git stash list                = List stashes
+git stash apply               = Apply stash, retain entry
+git stash pop                 = Apply and remove stash on success
+
+=======================================================================
+END OF GIT ADVANCED INTERVIEW NOTES
+=======================================================================
+```
+
+
+
+
+
+
+
+
+
+

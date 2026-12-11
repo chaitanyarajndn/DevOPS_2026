@@ -1,0 +1,406 @@
+============================================================
+1. WORKLOAD OBJECTS (APPLICATION MANAGEMENT)
+============================================================
+
+1. POD
+- A Pod is the smallest deployable unit in Kubernetes that runs one or more containers together.
+- It provides containers with a shared network and storage environment.
+- Example: An ICMS backend Pod runs the .NET application container.
+
+2. DEPLOYMENT
+- A Deployment manages application Pods and ensures that the required number of replicas are running.
+- It also manages application updates, rollback, and replacement of unhealthy Pods.
+- Example: Deploying the ICMS backend application with 3 replicas.
+
+3. REPLICA
+- A Replica is one running instance of an application Pod.
+- If a Deployment has 3 replicas, Kubernetes tries to maintain 3 identical application Pods.
+- Example: Three backend Pods running the same ICMS application.
+
+IMPORTANT:
+Replica is a count of desired Pod instances, not a separate Kubernetes object.
+
+4. REPLICASET
+- A ReplicaSet ensures that the required number of identical Pods are running in the cluster.
+- If a Pod gets deleted or crashes, the ReplicaSet creates another Pod to maintain the required count.
+- Example: If 3 backend Pods are required and one crashes, the ReplicaSet creates a replacement.
+
+IMPORTANT:
+Deployment manages ReplicaSets, and ReplicaSets manage Pods.
+Normally, we create Deployments instead of managing ReplicaSets directly.
+
+5. STATEFULSET
+- A StatefulSet manages applications that require stable Pod identities and persistent storage.
+- Unlike Deployment Pods, StatefulSet Pods have predictable names and an ordered identity.
+- Example: Running a database cluster where each Pod needs its own persistent storage.
+
+6. DAEMONSET
+- A DaemonSet ensures that a particular Pod runs on every eligible node or selected nodes in the cluster.
+- When a new eligible worker node joins, Kubernetes automatically schedules the required DaemonSet Pod on it.
+- Example: Running monitoring agents, log collectors, or node-level networking components.
+
+7. JOB
+- A Job creates Pods to execute a specific task and ensures that the task completes successfully.
+- Once the task finishes successfully, its Pod reaches the Completed status.
+- Example: Generating a daily insurance claims report or running a one-time database migration.
+
+8. CRONJOB
+- A CronJob automatically creates Jobs according to a predefined schedule.
+- It is used when a task needs to execute repeatedly at specific times.
+- Example: Running an ICMS database cleanup or claims report generation every night.
+
+============================================================
+2. NETWORKING OBJECTS (APPLICATION CONNECTIVITY)
+============================================================
+
+9. SERVICE
+- A Service provides a stable IP address and DNS name to access a group of application Pods.
+- It forwards traffic to the appropriate backend Pods, even when individual Pod IP addresses change.
+- Example: ICMS frontend communicates with the backend through a Kubernetes Service.
+
+10. CLUSTERIP
+- ClusterIP is the default Service type that provides an internal IP address accessible from within the cluster.
+- It is mainly used for communication between frontend, backend, and other internal applications.
+- Example: ICMS frontend accesses the backend through an internal ClusterIP Service.
+
+11. NODEPORT
+- NodePort exposes an application on a specific port of the cluster nodes.
+- Traffic reaching the configured node port is forwarded to the backend application Pods.
+- Example: Accessing an application through a worker node IP and a configured port.
+
+12. LOADBALANCER
+- LoadBalancer is a Kubernetes Service type that exposes an application through an external or internal load balancer.
+- In AKS, creating this Service typically provisions or configures an Azure Load Balancer resource.
+- Example: Exposing an application through an Azure public IP and Azure Load Balancer.
+
+13. INGRESS
+- Ingress defines rules for routing external HTTP and HTTPS traffic to different Kubernetes Services.
+- It can route traffic based on hostnames and URL paths.
+- Example: /claims routes to the claims backend and /users routes to the user backend.
+- IMPORTANT: An Ingress resource requires an Ingress Controller to implement its routing rules.
+
+14. INGRESS CONTROLLER
+- An Ingress Controller is the component that reads Ingress rules and actually manages application traffic according to those rules.
+- It acts as the entry point for HTTP and HTTPS traffic into the cluster.
+- Example: An NGINX-based Ingress Controller routes incoming requests to ICMS backend Services.
+
+15. ENDPOINTS
+- Endpoints represent the IP addresses and ports of backend Pods associated with a Kubernetes Service.
+- They help Kubernetes identify which application Pods should receive traffic through that Service.
+- Example: An ICMS backend Service has three ready backend Pods, so their IP addresses and ports are represented as endpoints.
+
+16. ENDPOINTSLICE
+- EndpointSlice stores backend endpoint information in smaller groups instead of maintaining one large Endpoints object.
+- It improves scalability when Services have a large number of backend Pods.
+- Example: A backend Service with hundreds of Pods can have multiple EndpointSlices.
+
+IMPORTANT:
+Endpoints = Older endpoint representation.
+EndpointSlice = Modern, scalable endpoint representation used by Kubernetes.
+
+17. NETWORKPOLICY
+- A NetworkPolicy controls which network traffic is allowed to enter or leave selected Pods.
+- It is used to restrict communication between application components.
+- Example: Allow ICMS frontend Pods to communicate with backend Pods but prevent unrelated Pods from accessing them.
+- IMPORTANT: NetworkPolicy enforcement requires a compatible network plugin or data plane.
+
+============================================================
+3. CONFIGURATION AND SECURITY OBJECTS
+============================================================
+
+18. CONFIGMAP
+- A ConfigMap stores non-sensitive application configuration separately from the application container image.
+- It allows configuration values to be supplied to Pods as environment variables or mounted files.
+- Example: Storing application environment name, API endpoint, or database hostname.
+
+19. SECRET
+- A Secret stores sensitive information such as passwords, tokens, and certificates for use by applications.
+- Kubernetes can expose Secret data to Pods through environment variables or mounted files.
+- Example: Providing database credentials to the ICMS backend application.
+
+IMPORTANT:
+ConfigMap = Non-sensitive configuration.
+Secret = Sensitive configuration.
+
+Kubernetes Secrets are not automatically encrypted in etcd by default.
+For enterprise environments, configure encryption at rest, RBAC restrictions, and appropriate secret-management practices.
+For Azure, integrate with Azure Key Vault where required.
+
+20. SERVICEACCOUNT
+- A ServiceAccount provides an identity to a Pod when it needs to communicate with the Kubernetes API or other services.
+- It allows applications running inside Pods to authenticate using an assigned identity.
+- Example: A backend Pod needs permission to read specific Kubernetes resources.
+
+21. ROLE
+- A Role defines what actions an identity can perform on specific Kubernetes resources within a particular namespace.
+- Example: Allowing a user or ServiceAccount to read Pods in the ICMS namespace.
+
+22. ROLEBINDING
+- A RoleBinding connects a Role with a user, group, or ServiceAccount and grants the permissions defined in that Role.
+- Example: Assigning read-only Pod access to an ICMS support team's identity.
+
+23. CLUSTERROLE
+- A ClusterRole defines permissions that can apply across the cluster rather than being restricted to one namespace.
+- It can also define permissions for cluster-scoped resources.
+- Example: Defining permissions to view Nodes across the entire AKS cluster.
+
+24. CLUSTERROLEBINDING
+- A ClusterRoleBinding assigns a ClusterRole to a user, group, or ServiceAccount across the entire cluster.
+- Example: Giving an authorized infrastructure administrator permission to view cluster-wide resources.
+
+============================================================
+4. STORAGE OBJECTS (PERSISTENT DATA MANAGEMENT)
+============================================================
+
+25. VOLUME
+- A Volume provides storage that can be accessed by containers inside a Pod.
+- Its lifetime and persistence depend on the underlying volume type.
+- Example: Providing temporary or persistent storage to an ICMS application container.
+
+26. PERSISTENT VOLUME (PV)
+- A PersistentVolume is a Kubernetes storage resource that provides storage independently of an individual Pod's lifecycle.
+- It represents storage that can be consumed by applications through PersistentVolumeClaims.
+- Example: A PersistentVolume backed by an Azure Managed Disk.
+
+27. PERSISTENT VOLUME CLAIM (PVC)
+- A PersistentVolumeClaim is a request made by an application for storage with specific capacity and access requirements.
+- Kubernetes matches the request with an available PersistentVolume or dynamically provisions storage through a StorageClass.
+- Example: An ICMS application requests 100 GB of persistent storage.
+
+28. STORAGECLASS
+- A StorageClass defines how Kubernetes should dynamically provision storage when an application requests a PVC.
+- It specifies the storage provisioner and storage configuration, such as the Azure storage type and performance tier.
+- Example: An AKS StorageClass provisions an Azure Managed Disk when a PVC requests storage.
+
+29. VOLUME SNAPSHOT
+- A VolumeSnapshot represents a point-in-time snapshot of a supported persistent volume.
+- It can be used to create a new volume containing data from the captured snapshot.
+- Example: Taking a snapshot of an Azure Disk-backed application volume before a major update.
+
+30. CSI DRIVER (CONTAINER STORAGE INTERFACE)
+- A CSI Driver allows Kubernetes to communicate with external storage systems through a standard storage interface.
+- In AKS, Azure Disk CSI and Azure Files CSI drivers allow Pods to use Azure storage services.
+- Example: Azure Disk CSI Driver provisions and attaches Azure Managed Disks for application Pods.
+
+IMPORTANT STORAGE DIFFERENCES:
+------------------------------------------------------------
+Kubernetes Volume:
+- Storage presented to containers inside a Pod.
+
+PersistentVolume (PV):
+- Kubernetes resource representing persistent storage.
+
+PersistentVolumeClaim (PVC):
+- Application's request for persistent storage.
+
+StorageClass:
+- Defines how storage should be dynamically provisioned.
+
+Azure Managed Disk:
+- Actual Azure block-storage resource that can back a PV.
+
+Azure Files:
+- Azure managed file share that can provide shared file storage.
+
+============================================================
+5. SCHEDULING AND RESOURCE MANAGEMENT OBJECTS
+============================================================
+
+31. RESOURCE REQUESTS
+- Resource requests define the minimum CPU and memory resources that Kubernetes should reserve when scheduling a container.
+- The Kubernetes scheduler uses these values to determine which worker node has sufficient available resources.
+- Example: A backend container requests 500m CPU and 512Mi memory.
+
+32. RESOURCE LIMITS
+- Resource limits define the maximum CPU and memory resources that a container can consume.
+- If memory consumption exceeds the configured memory limit, the container can be terminated with OOMKilled.
+- Example: A backend container has a memory limit of 1Gi.
+
+33. HORIZONTAL POD AUTOSCALER (HPA)
+- HPA automatically increases or decreases the number of application Pod replicas based on configured metrics.
+- Example: Increasing ICMS backend replicas from 3 to 6 when CPU utilization increases.
+- IMPORTANT: HPA scales Pods, not worker nodes.
+
+34. VERTICAL POD AUTOSCALER (VPA)
+- VPA recommends or automatically adjusts CPU and memory requests for application containers based on observed resource usage.
+- Example: Increasing the memory request of a backend application that consistently requires more memory.
+- IMPORTANT: Depending on its update mode, applying recommendations can involve restarting Pods.
+
+35. PODDISRUPTIONBUDGET (PDB)
+- A PodDisruptionBudget defines how many application Pods must remain available during supported voluntary disruptions.
+- It helps prevent too many replicas from being disrupted simultaneously during maintenance or node draining.
+- Example: Ensuring at least 2 ICMS backend Pods remain available during a planned maintenance operation.
+
+36. PRIORITYCLASS
+- PriorityClass assigns a priority value to Pods so that Kubernetes can make scheduling and preemption decisions based on workload importance.
+- Example: Giving critical production workloads higher scheduling priority than non-critical batch jobs.
+
+37. RESOURCEQUOTA
+- ResourceQuota limits the total amount of resources that can be consumed within a namespace.
+- It can restrict CPU, memory, storage requests, and the number of Kubernetes objects.
+- Example: Restricting the development namespace to a defined CPU and memory budget.
+
+38. LIMITRANGE
+- LimitRange defines default resource requests, default limits, and minimum or maximum resource values for containers and Pods within a namespace.
+- Example: Ensuring that developers cannot deploy containers without appropriate resource limits.
+
+============================================================
+6. CLUSTER ORGANIZATION AND EXTENSION OBJECTS
+============================================================
+
+39. NAMESPACE
+- A Namespace logically separates Kubernetes resources within the same cluster.
+- It helps organize workloads and apply access control and resource quotas.
+- Example: Creating separate namespaces for Development, QA, and Production workloads.
+
+40. NODE
+- A Node is a worker machine, typically an Azure Virtual Machine, that runs application Pods.
+- It provides the CPU, memory, networking, and storage resources required by the Pods.
+- Example: An AKS worker node hosting multiple ICMS application Pods.
+
+41. CUSTOM RESOURCE DEFINITION (CRD)
+- A CustomResourceDefinition extends the Kubernetes API by introducing a new type of resource that is not available in standard Kubernetes.
+- Example: An operator installs a CRD to manage additional application or infrastructure configurations.
+
+42. CUSTOM RESOURCE (CR)
+- A Custom Resource is an actual instance of a custom resource type introduced through a CRD.
+- Example: Creating a custom application configuration using a resource type installed by an operator.
+
+============================================================
+7. MOST IMPORTANT RELATIONSHIPS TO REMEMBER
+============================================================
+
+APPLICATION DEPLOYMENT:
+Deployment
+    |
+    v
+ReplicaSet
+    |
+    v
+Pods
+    |
+    v
+Containers
+
+APPLICATION NETWORKING:
+Ingress
+    |
+    v
+Ingress Controller
+    |
+    v
+Service
+    |
+    v
+Endpoints / EndpointSlices
+    |
+    v
+Pods
+
+APPLICATION CONFIGURATION:
+ConfigMap / Secret
+    |
+    v
+Deployment
+    |
+    v
+Pods
+    |
+    v
+Containers
+
+PERSISTENT STORAGE:
+StorageClass
+    |
+    v
+PersistentVolumeClaim (PVC)
+    |
+    v
+PersistentVolume (PV)
+    |
+    v
+Azure Managed Disk / Azure Files
+
+ACCESS CONTROL:
+Role / ClusterRole
+    |
+    v
+RoleBinding / ClusterRoleBinding
+    |
+    v
+User / Group / ServiceAccount
+
+AUTOMATIC SCALING:
+Horizontal Pod Autoscaler (HPA)
+    |
+    v
+Deployment
+    |
+    v
+ReplicaSet
+    |
+    v
+More or fewer Pods
+
+============================================================
+8. INTERVIEW QUICK DIFFERENCES
+============================================================
+
+Deployment vs ReplicaSet:
+Deployment manages application updates and ReplicaSets; ReplicaSet maintains the desired number of Pods.
+
+ReplicaSet vs StatefulSet:
+ReplicaSet manages interchangeable Pods; StatefulSet manages Pods with stable identities and persistent storage requirements.
+
+Job vs CronJob:
+Job runs a task to completion; CronJob schedules Jobs to run repeatedly.
+
+ConfigMap vs Secret:
+ConfigMap stores non-sensitive configuration; Secret stores sensitive configuration.
+
+PV vs PVC:
+PV represents available persistent storage; PVC represents an application's request for that storage.
+
+PVC vs StorageClass:
+PVC requests storage; StorageClass defines how Kubernetes provisions that storage.
+
+Service vs Ingress:
+Service provides stable network access to Pods; Ingress defines HTTP/HTTPS routing rules to Services.
+
+Endpoints vs EndpointSlice:
+Endpoints represents backend addresses in the older format; EndpointSlice provides a scalable way to manage backend addresses.
+
+HPA vs VPA:
+HPA changes the number of Pods; VPA adjusts or recommends CPU and memory requests.
+
+Role vs ClusterRole:
+Role defines namespace-scoped permissions; ClusterRole can define cluster-wide or reusable permissions.
+
+RoleBinding vs ClusterRoleBinding:
+RoleBinding grants permissions within a namespace; ClusterRoleBinding grants ClusterRole permissions across the cluster.
+
+Azure Managed Disk vs Kubernetes PV:
+Azure Managed Disk is an Azure storage resource; PersistentVolume is a Kubernetes resource that represents storage available to Pods.
+============================================================
+
+
+
+1. Startup Probe       - Checks whether the application inside the container has successfully started.
+
+2. Readiness Probe     - Checks whether the application is ready to receive traffic from Kubernetes Services.
+
+3. Liveness Probe      - Checks whether the application is still healthy and responsive; repeated failures cause Kubernetes to restart the container.
+
+
+
+
+. How Kubernetes detects failures
+1. Liveness Probe: Kubernetes periodically checks whether the application is healthy. If it repeatedly fails, kubelet restarts the container.
+2. Readiness Probe: Kubernetes checks whether the application can receive traffic. If it fails, the Pod is removed from Service traffic.
+3. Startup Probe: Kubernetes checks whether the application has completed its startup process.
+4. Container Runtime: If the application process crashes or exits unexpectedly, the container runtime reports the container's termination to kubelet.
+5. Kubernetes Controllers: Deployment and ReplicaSet controllers monitor the desired number of Pods and create replacement Pods when necessary.
+
+
+
+

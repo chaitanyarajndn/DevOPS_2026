@@ -1,0 +1,926 @@
+================================================================
+          AZURE DNS ZONE vs AZURE PRIVATE DNS ZONE
+================================================================
+
+1. WHAT IS DNS?
+----------------
+- DNS stands for Domain Name System.
+- DNS converts a human-readable domain name into an IP address.
+- Applications use DNS to communicate with other services using
+  domain names instead of remembering IP addresses.
+
+  Example:
+  www.contoso.com  →  20.50.10.100
+
+- DNS resolution means converting a domain name into an IP address.
+- FQDN (Fully Qualified Domain Name) is the complete domain name
+  of a resource, including its hostname and domain suffix.
+
+  Example: app.contoso.com
+
+
+2. WHAT IS AZURE DNS?
+----------------------
+- Azure DNS is a Microsoft-managed DNS hosting service.
+- It allows us to host and manage DNS records using Azure.
+- It supports both public DNS zones and private DNS zones.
+- It provides DNS hosting and name resolution for applications.
+
+  Azure DNS has two main DNS hosting services:
+
+  1. Azure Public DNS Zone
+  2. Azure Private DNS Zone
+
+
+3. WHAT IS AZURE PUBLIC DNS ZONE?
+----------------------------------
+- Azure Public DNS Zone is used to host DNS records for
+  publicly accessible domain names.
+- It allows internet users to resolve our application domain
+  names into public IP addresses.
+- DNS records are publicly resolvable over the internet.
+- It is generally used for websites, public APIs and
+  internet-facing applications.
+
+  Example:
+
+  Domain: company.com
+
+  DNS Records:
+  www.company.com       → 20.50.10.100
+  api.company.com       → 20.50.10.101
+  mail.company.com      → Mail Server IP
+
+  WORKING:
+  1. User opens www.company.com in a browser.
+  2. DNS resolver queries the authoritative DNS servers.
+  3. Azure Public DNS provides the corresponding DNS record.
+  4. The resolver returns the public IP address.
+  5. User's browser connects to that public IP.
+
+  IMPORTANT:
+  - A domain must be purchased from a domain registrar.
+  - Azure DNS does not sell or register domain names.
+  - We create a Public DNS Zone in Azure.
+  - We configure the Azure DNS name servers at our domain
+    registrar to delegate the domain to Azure DNS.
+
+
+4. WHAT IS AZURE PRIVATE DNS ZONE?
+-----------------------------------
+- Azure Private DNS Zone is used for internal DNS resolution.
+- It allows Azure resources to communicate using private
+  domain names instead of private IP addresses.
+- DNS records are not publicly resolvable from the internet.
+- It is mainly used for internal applications, VMs, internal
+  services and Azure Private Endpoints.
+
+  Example:
+
+  Private DNS Zone: internal.company.com
+
+  DNS Records:
+  app.internal.company.com       → 10.0.1.10
+  db.internal.company.com        → 10.0.2.10
+  backend.internal.company.com  → 10.0.3.10
+
+  WORKING:
+  1. A VM tries to access db.internal.company.com.
+  2. The VM sends a DNS query to its configured DNS resolver.
+  3. Azure DNS checks the private DNS zone linked to its VNet.
+  4. The private DNS zone returns the private IP address.
+  5. The VM connects to the database using its private IP.
+
+  IMPORTANT:
+  - Private DNS Zones require Virtual Network Links for
+    resources in those VNets to resolve their records.
+  - A private DNS zone can be linked to multiple VNets.
+  - VNets do not necessarily need VNet Peering for private
+    DNS resolution between linked VNets.
+
+
+5. WHAT IS A DNS ZONE?
+-----------------------
+- A DNS Zone is a container that stores DNS records for
+  a particular domain.
+- Every DNS record belonging to that domain is managed
+  inside its DNS Zone.
+
+  Example:
+
+  DNS Zone: company.com
+
+  Records:
+  www.company.com      → 20.50.10.100
+  api.company.com      → 20.50.10.101
+  mail.company.com     → 20.50.10.102
+
+  Both Public DNS Zones and Private DNS Zones contain
+  DNS records.
+
+  DIFFERENCE:
+  Public DNS Zone  → Public domain name resolution.
+  Private DNS Zone → Internal domain name resolution.
+
+
+6. WHAT ARE DNS RECORDS?
+-------------------------
+- DNS Records contain the actual information used to resolve
+  domain names.
+- Each record defines how a particular hostname should resolve.
+
+  COMMON DNS RECORD TYPES:
+
+  A RECORD:
+  - Maps a hostname to an IPv4 address.
+  - Example: app.company.com → 10.0.1.10
+
+  AAAA RECORD:
+  - Maps a hostname to an IPv6 address.
+
+  CNAME RECORD:
+  - Maps one hostname to another hostname.
+  - Example: www.company.com → app.company.com
+
+  MX RECORD:
+  - Specifies the mail server responsible for receiving emails.
+
+  TXT RECORD:
+  - Stores text information.
+  - Commonly used for domain verification, SPF and other
+    email security configurations.
+
+  PTR RECORD:
+  - Used for reverse DNS lookup.
+  - Maps an IP address back to a hostname.
+
+  SRV RECORD:
+  - Defines the hostname and port of a specific service.
+
+  SOA RECORD:
+  - Contains administrative information about a DNS zone.
+
+  IMPORTANT:
+  A Record   → Name to IPv4 address.
+  AAAA       → Name to IPv6 address.
+  CNAME      → Name to another name.
+  PTR        → IP address to hostname.
+
+
+7. WHAT IS A RECORD SET?
+-------------------------
+- A Record Set is a collection of DNS records having the
+  same name and record type inside a DNS Zone.
+
+  Example:
+
+  www.company.com → 20.50.10.100
+  www.company.com → 20.50.10.101
+
+  Both A records belong to the same A Record Set.
+
+- Azure manages DNS records using record sets.
+
+
+8. WHAT IS TTL?
+----------------
+- TTL stands for Time To Live.
+- It defines how long a DNS response can remain cached
+  by a DNS resolver.
+- TTL is generally configured in seconds.
+
+  Example:
+  TTL = 3600 seconds
+
+  The DNS resolver can cache the response for 1 hour.
+
+- Lower TTL means DNS changes can be reflected sooner,
+  but it can increase DNS query frequency.
+- Higher TTL means fewer DNS queries, but changes can take
+  longer to be reflected because of caching.
+
+
+9. WHAT IS A VIRTUAL NETWORK LINK?
+-----------------------------------
+- A Virtual Network Link connects an Azure Private DNS Zone
+  with an Azure Virtual Network.
+- It allows resources inside the linked VNet to resolve
+  records from that private DNS zone.
+- One Private DNS Zone can be linked to multiple VNets.
+- A VNet can be linked to multiple Private DNS Zones,
+  subject to Azure's linking restrictions.
+
+  Example:
+
+  Private DNS Zone: internal.company.com
+
+  Linked VNets:
+  VNet-Production
+  VNet-Development
+  VNet-Testing
+
+  All three VNets can resolve records from the
+  internal.company.com private DNS zone.
+
+  IMPORTANT:
+  - VNet Peering provides network connectivity.
+  - VNet Link provides private DNS resolution.
+  - They perform different tasks.
+  - VNet Peering is NOT mandatory for private DNS
+    resolution between VNets linked to the same zone.
+
+
+10. WHAT IS AUTO-REGISTRATION?
+-------------------------------
+- Auto-registration automatically creates DNS records
+  for Azure Virtual Machines deployed in a linked VNet.
+- Azure registers the VM hostname with its private IP
+  address in the linked Private DNS Zone.
+- When the VM is deleted, its automatically registered
+  DNS record is also removed.
+
+  Example:
+
+  VM Name: VM-APP-01
+  Private IP: 10.0.1.10
+
+  Private DNS Zone: internal.company.com
+
+  Automatically created record:
+
+  VM-APP-01.internal.company.com → 10.0.1.10
+
+  IMPORTANT:
+  - Auto-registration is configured on the VNet Link.
+  - It is designed for VM hostname registration.
+  - It does not automatically register every Azure resource.
+  - A VNet can have only one Private DNS Zone link with
+    auto-registration enabled.
+
+
+11. WHAT IS SPLIT-HORIZON DNS?
+-------------------------------
+- Split-Horizon DNS means using the same domain name for
+  different DNS responses depending on where the query
+  originates.
+
+  Example:
+
+  Public DNS Zone: company.com
+  www.company.com → 20.50.10.100
+
+  Private DNS Zone: company.com
+  www.company.com → 10.0.1.10
+
+  RESULT:
+
+  Internet User:
+  www.company.com → 20.50.10.100
+
+  Internal Azure User:
+  www.company.com → 10.0.1.10
+
+- It allows internal users to access internal resources
+  while external users access the public application.
+
+- This is also called Split-Brain DNS.
+
+
+12. WHAT IS AZURE-PROVIDED DNS?
+--------------------------------
+- Azure provides a default DNS resolver for Virtual Networks.
+- Its IP address is 168.63.129.16.
+- It is used by Azure VMs to resolve DNS queries when
+  the VNet uses Azure-provided DNS.
+- It can resolve Azure Private DNS Zones linked to the VNet.
+
+  IMPORTANT:
+  - 168.63.129.16 is an Azure platform virtual IP.
+  - It is not a DNS server VM that we need to deploy.
+  - It is different from the private DNS zone itself.
+  - Private DNS Zone stores DNS records.
+  - Azure-provided DNS resolves DNS queries.
+
+
+13. WHAT IS AZURE DNS PRIVATE RESOLVER?
+----------------------------------------
+- Azure DNS Private Resolver is a managed DNS forwarding
+  service used in hybrid network environments.
+- It allows Azure resources and on-premises resources
+  to resolve each other's DNS names.
+- It eliminates the need to deploy custom DNS server VMs
+  for supported DNS forwarding scenarios.
+
+  MAIN COMPONENTS:
+
+  INBOUND ENDPOINT:
+  - Allows on-premises DNS servers to forward DNS queries
+    to Azure.
+  - Used when on-premises resources need to resolve
+    Azure Private DNS records.
+
+  OUTBOUND ENDPOINT:
+  - Allows Azure DNS queries to be forwarded to external
+    DNS servers, such as on-premises DNS servers.
+
+  DNS FORWARDING RULESET:
+  - Contains conditional DNS forwarding rules.
+  - Defines which DNS queries should be forwarded to
+    which DNS servers.
+
+  EXAMPLE:
+
+  On-Premises → Azure Private DNS:
+  On-premises DNS server forwards queries to the
+  Private Resolver inbound endpoint.
+
+  Azure → On-Premises DNS:
+  Azure DNS forwarding ruleset forwards selected queries
+  through the outbound endpoint to the on-premises DNS server.
+
+  IMPORTANT:
+  Private DNS Zone     → Stores private DNS records.
+  Private DNS Resolver → Forwards DNS queries between networks.
+
+
+14. PRIVATE DNS ZONE WITH PRIVATE ENDPOINT
+-------------------------------------------
+- Azure Private Endpoint provides private connectivity
+  to Azure PaaS services using a private IP address.
+- Private DNS Zone helps resolve the service's DNS name
+  to that private IP address.
+- It ensures applications can access Azure PaaS services
+  using their normal service FQDN.
+
+  EXAMPLE: AZURE STORAGE ACCOUNT
+
+  Storage Account:
+  mystorageaccount.blob.core.windows.net
+
+  Private Endpoint IP:
+  10.0.2.10
+
+  Private DNS Zone:
+  privatelink.blob.core.windows.net
+
+  DNS RESOLUTION FLOW:
+
+  1. Application accesses:
+     mystorageaccount.blob.core.windows.net
+
+  2. DNS resolution follows the Private Link DNS configuration.
+
+  3. The private DNS record resolves the service name to:
+     10.0.2.10
+
+  4. Application connects to the Storage Account through
+     the Private Endpoint.
+
+  IMPORTANT:
+  - Private Endpoint provides private network connectivity.
+  - Private DNS Zone provides private name resolution.
+  - Private DNS does not create a Private Endpoint.
+  - Private Endpoint does not automatically make every
+    DNS configuration correct.
+  - DNS integration must be configured properly.
+
+
+15. COMMON PRIVATE DNS ZONE NAMES FOR PRIVATE ENDPOINTS
+--------------------------------------------------------
+  Azure Service                  Private DNS Zone
+
+  Azure Blob Storage              privatelink.blob.core.windows.net
+  Azure File Storage              privatelink.file.core.windows.net
+  Azure Queue Storage             privatelink.queue.core.windows.net
+  Azure Table Storage             privatelink.table.core.windows.net
+  Azure Key Vault                 privatelink.vaultcore.azure.net
+  Azure SQL Database              privatelink.database.windows.net
+  Azure Container Registry        privatelink.azurecr.io
+  Azure PostgreSQL Flexible       privatelink.postgres.database.azure.com
+  Azure Cosmos DB (SQL API)       privatelink.documents.azure.com
+
+  NOTE:
+  These are common Private Endpoint DNS zone names.
+  The exact DNS configuration depends on the Azure service
+  and its Private Endpoint configuration.
+
+
+16. PUBLIC DNS ZONE vs PRIVATE DNS ZONE
+----------------------------------------
+  Parameter             Public DNS Zone       Private DNS Zone
+
+  Purpose               Public resolution     Internal resolution
+  Accessibility         Internet              Linked VNets
+  DNS Records           Public records        Private records
+  IP Address            Usually public IP     Usually private IP
+  VNet Link             Not required          Required for VNet access
+  Internet Resolution   Yes                   No
+  Auto Registration     No                    Yes, for supported VMs
+  Common Usage          Public websites       Internal applications
+  Private Endpoint      No                    Yes, DNS integration
+
+  IMPORTANT:
+  Public DNS Zone and Private DNS Zone are both DNS hosting
+  services, but they serve different name resolution scopes.
+
+
+17. COMMON INTERVIEW SCENARIOS
+-------------------------------
+
+Q1. You have two VNets and want VMs in both VNets to resolve
+    each other's private hostnames. What will you configure?
+
+ANS:
+- Create an Azure Private DNS Zone.
+- Link both VNets to the same Private DNS Zone.
+- Create the required DNS records or enable VM auto-registration.
+- VNet Peering is not mandatory for DNS resolution.
+- Actual application connectivity still requires network connectivity.
+
+Q2. Your application uses an Azure SQL Database Private Endpoint.
+    How will the application resolve its private IP?
+
+ANS:
+- Integrate the Private Endpoint with the appropriate
+  Azure SQL Private DNS Zone.
+- Link the Private DNS Zone to the application's VNet.
+- DNS resolves the SQL FQDN to the Private Endpoint's private IP.
+
+Q3. Your on-premises servers cannot resolve Azure Private DNS
+    records. What will you check?
+
+ANS:
+- Check Azure DNS Private Resolver configuration.
+- Check its inbound endpoint.
+- Check on-premises DNS conditional forwarding rules.
+- Check VNet connectivity and DNS configuration.
+
+Q4. Internal users should access a private application,
+    but external users should access its public endpoint.
+    What will you use?
+
+ANS:
+- Split-Horizon DNS.
+- Configure the same domain in Public and Private DNS Zones.
+- Public DNS returns the public IP.
+- Private DNS returns the private IP.
+
+Q5. You created a Private DNS Zone, but your VM cannot
+    resolve its records. What will you check?
+
+ANS:
+- Check whether the VM's VNet is linked to the Private DNS Zone.
+- Check the DNS record and its IP address.
+- Check the VNet DNS server configuration.
+- Check whether a custom DNS server is being used.
+- Check DNS forwarding configuration, if applicable.
+- Test resolution using nslookup.
+
+Q6. Two VNets are not peered, but both are linked to the
+    same Private DNS Zone. Can they resolve DNS records?
+
+ANS:
+- Yes.
+- Private DNS resolution works between VNets linked to
+  the same Private DNS Zone.
+- However, actual communication between resources still
+  requires network connectivity.
+
+Q7. Does Azure DNS register domain names?
+
+ANS:
+- No.
+- Azure DNS provides DNS hosting and record management.
+- Domain registration must be done through a domain registrar.
+
+
+18. IMPORTANT DIFFERENCES TO REMEMBER
+--------------------------------------
+- Domain Registrar:
+  Used to purchase and register domain names.
+
+- DNS Zone:
+  A container that stores DNS records.
+
+- DNS Record:
+  Maps a hostname to an IP address or another hostname.
+
+- DNS Resolver:
+  Receives DNS queries and performs name resolution.
+
+- Authoritative DNS Server:
+  Hosts DNS zones and provides authoritative answers
+  for records in those zones.
+
+- Public DNS Zone:
+  Hosts publicly resolvable DNS records.
+
+- Private DNS Zone:
+  Hosts DNS records for internal name resolution.
+
+- VNet Link:
+  Connects a Private DNS Zone to a Virtual Network.
+
+- VNet Peering:
+  Connects two Virtual Networks for network communication.
+
+- Auto-Registration:
+  Automatically registers supported VM hostnames in
+  a Private DNS Zone.
+
+- Private Endpoint:
+  Provides private network connectivity to an Azure PaaS service.
+
+- Private DNS Resolver:
+  Forwards DNS queries between Azure and external networks.
+
+- TTL:
+  Defines how long a DNS response can remain cached.
+
+- FQDN:
+  Complete domain name of a resource.
+
+
+
+
+
+
+
+
+
+================================================================
+       WHAT HAPPENS WHEN A USER TYPES A URL IN A BROWSER?
+================================================================
+
+USER ENTERS:
+https://www.company.com
+        |
+        |
+        v
++---------------------------+
+|       WEB BROWSER         |
+|                           |
+| https://www.company.com   |
++---------------------------+
+        |
+        |
+        v
+1. URL PARSING
+--------------
+- Browser identifies the protocol (HTTPS).
+- Browser identifies the domain name (www.company.com).
+- Browser identifies the requested resource/path.
+- Browser uses port 443 for HTTPS by default.
+
+        |
+        v
+2. DNS RESOLUTION
+------------------
+- Browser needs the IP address of www.company.com.
+- It starts checking whether the DNS response is already cached.
+
+        |
+        v
+   DNS CACHE CHECK
+        |
+        +-----------------------------+
+        |                             |
+        v                             v
+   CACHE FOUND                   CACHE NOT FOUND
+        |                             |
+        |                             v
+        |                    3. DNS QUERY
+        |                    -------------
+        |                    Operating system checks its
+        |                    local DNS cache.
+        |                             |
+        |                             v
+        |                    DNS query goes to the
+        |                    configured DNS resolver.
+        |                             |
+        |                             v
+        |                    4. RECURSIVE DNS RESOLVER
+        |                    -------------------------
+        |                    Example:
+        |                    ISP DNS / Public DNS Resolver
+        |                             |
+        |                    Resolver checks its cache.
+        |                             |
+        |                    If not found:
+        |                             |
+        |                             v
+        |                    5. ROOT DNS SERVER
+        |                    ------------------
+        |                    Root server directs the resolver
+        |                    towards the .com TLD servers.
+        |                             |
+        |                             v
+        |                    6. TLD DNS SERVER
+        |                    -----------------
+        |                    TLD = Top-Level Domain
+        |                    .com TLD server provides the
+        |                    authoritative name server
+        |                    information for company.com.
+        |                             |
+        |                             v
+        |                    7. AUTHORITATIVE DNS SERVER
+        |                    ---------------------------
+        |                    Authoritative DNS server
+        |                    provides the DNS record.
+        |                             |
+        |                    Example:
+        |                    www.company.com
+        |                         |
+        |                         v
+        |                    20.50.10.100
+        |                             |
+        |                             v
+        |                    Resolver caches the response
+        |                    according to its TTL.
+        |                             |
+        +-----------------------------+
+                      |
+                      v
+              8. IP ADDRESS RECEIVED
+              ----------------------
+              Browser gets:
+              20.50.10.100
+
+                      |
+                      v
+9. NETWORK CONNECTION
+----------------------
+- Browser establishes a connection with the destination IP.
+- HTTPS normally uses TCP port 443.
+- TCP performs a three-way handshake.
+
+  1. SYN
+  2. SYN-ACK
+  3. ACK
+
+                      |
+                      v
+10. TLS HANDSHAKE
+------------------
+- Browser and server establish a secure HTTPS connection.
+- Server presents its SSL/TLS certificate.
+- Browser validates the certificate.
+- Encryption keys are established.
+- Communication becomes encrypted.
+
+                      |
+                      v
+11. HTTP REQUEST
+-----------------
+Browser sends an HTTP request over the secure connection.
+
+Example:
+
+GET / HTTP/1.1
+Host: www.company.com
+
+                      |
+                      v
+12. INTERNET / NETWORK ROUTING
+-------------------------------
+- Request travels through the network towards the
+  destination IP address.
+- Routers forward packets towards the destination.
+- Traffic passes through the destination network's
+  security and traffic-management components.
+
+                      |
+                      v
+13. APPLICATION ENTRY POINT
+-----------------------------
+Depending on the architecture, traffic may reach:
+
+- Azure Front Door (if configured).
+- Azure Application Gateway (if configured).
+- Azure Load Balancer (if configured).
+- A public-facing web server directly.
+
+Example Azure Architecture:
+
+                  INTERNET
+                     |
+                     v
+              PUBLIC IP ADDRESS
+                     |
+                     v
+             AZURE APPLICATION
+                  GATEWAY
+                     |
+                     v
+                BACKEND POOL
+                     |
+                     v
+              APPLICATION VM / AKS
+                     |
+                     v
+              FRONTEND APPLICATION
+                     |
+                     v
+               BACKEND API
+                     |
+                     v
+                DATABASE
+                     |
+                     v
+               RESPONSE DATA
+
+                      |
+                      v
+14. APPLICATION PROCESSING
+----------------------------
+- Web server receives the HTTP request.
+- Application processes the requested URL.
+- Backend API communicates with the database if required.
+- Database returns the requested data.
+- Application prepares the HTTP response.
+
+                      |
+                      v
+15. HTTP RESPONSE
+------------------
+Server sends the response back to the browser.
+
+Example:
+HTTP/1.1 200 OK
+
+Response contains:
+- HTML
+- CSS
+- JavaScript
+- Images
+- Other application resources
+
+                      |
+                      v
+16. BROWSER RENDERS THE WEBSITE
+--------------------------------
+- Browser reads HTML.
+- Browser applies CSS.
+- Browser executes JavaScript.
+- Browser requests additional resources if required.
+- Browser displays the complete website to the user.
+
+                      |
+                      v
+              WEBSITE LOADED
+================================================================
+
+
+
+
+
+
+
+================================================================
+          DNS RESOLUTION - IMPORTANT DNS COMPONENTS
+================================================================
+
+1. RECURSIVE DNS RESOLVER
+-------------------------
+- It receives DNS queries from the client and finds the
+  requested IP address on behalf of the client.
+- It first checks its DNS cache. If the record is not cached,
+  it queries Root, TLD and Authoritative DNS servers.
+- It returns the final IP address to the client.
+- Examples: Google DNS (8.8.8.8), Cloudflare DNS (1.1.1.1),
+  ISP DNS.
+
+2. ROOT DNS SERVER
+-------------------
+- It is the starting point of the public DNS hierarchy.
+- It does not provide the final IP address of a website.
+- It directs the Recursive DNS Resolver towards the correct
+  TLD DNS Server based on the domain extension.
+- Example: For www.company.com, it directs the resolver
+  towards the .com TLD DNS Server.
+
+3. TLD DNS SERVER
+------------------
+- TLD stands for Top-Level Domain.
+- It manages information about domain extensions such as
+  .com, .org, .net and .in.
+- It provides the Authoritative DNS Server information
+  responsible for the requested domain.
+- Example: The .com TLD server identifies the name servers
+  responsible for company.com.
+
+4. AUTHORITATIVE DNS SERVER
+----------------------------
+- It hosts the actual DNS records for a domain.
+- It provides the requested DNS record, such as an IP address,
+  to the Recursive DNS Resolver.
+- Example:
+  DNS Zone: company.com
+  www.company.com → 20.50.10.100
+  api.company.com → 20.50.10.101
+- Azure Public DNS can act as an Authoritative DNS service
+  when the domain is delegated to Azure DNS.
+
+================================================================
+                 COMPLETE DNS RESOLUTION FLOW
+================================================================
+
+User enters: www.company.com
+             |
+             v
+    RECURSIVE DNS RESOLVER
+    - Checks DNS cache.
+    - If not found, starts DNS resolution.
+             |
+             v
+       ROOT DNS SERVER
+    - Identifies the .com extension.
+    - Provides .com TLD server information.
+             |
+             v
+        TLD DNS SERVER
+    - Identifies company.com.
+    - Provides its Authoritative DNS server information.
+             |
+             v
+    AUTHORITATIVE DNS SERVER
+    - Checks company.com DNS Zone.
+    - Returns www.company.com → 20.50.10.100
+             |
+             v
+    RECURSIVE DNS RESOLVER
+    - Caches the response according to TTL.
+    - Returns 20.50.10.100 to the client.
+             |
+             v
+          BROWSER
+    - Receives the destination IP.
+    - Establishes a network connection.
+    - Performs TLS handshake for HTTPS.
+    - Sends HTTP request to the application.
+
+================================================================
+                 IMPORTANT DIFFERENCES
+================================================================
+
+RECURSIVE DNS RESOLVER:
+Finds the requested DNS record on behalf of the client.
+
+ROOT DNS SERVER:
+Directs the resolver towards the correct TLD server.
+
+TLD DNS SERVER:
+Directs the resolver towards the domain's Authoritative
+DNS server.
+
+AUTHORITATIVE DNS SERVER:
+Provides the actual DNS record for its hosted domain.
+
+================================================================
+                 IMPORTANT INTERVIEW POINTS
+================================================================
+
+- Browser normally queries the Recursive DNS Resolver,
+  not all DNS servers directly.
+
+- Root and TLD servers provide referrals, not normally
+  the final website IP address.
+
+- Authoritative DNS Server provides the actual DNS record.
+
+- If the Recursive Resolver already has a valid cached
+  response, it does not need to contact other DNS servers.
+
+- TTL defines how long a DNS response can remain cached.
+
+- Azure Public DNS acts as an Authoritative DNS hosting
+  service. It is not a Recursive DNS Resolver.
+
+================================================================
+MEMORIZE:
+RECURSIVE      = Finds the answer.
+ROOT           = Finds the TLD server.
+TLD            = Finds the Authoritative server.
+AUTHORITATIVE  = Provides the DNS record.
+================================================================
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+================================================================
+END OF NOTES
+================================================================

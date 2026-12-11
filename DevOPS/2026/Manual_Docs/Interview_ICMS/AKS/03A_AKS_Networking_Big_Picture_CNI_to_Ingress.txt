@@ -1,0 +1,259 @@
+
+AKS_Networking_Big_Picture_CNI_to_Ingress
+
+============================================================
+          AKS NETWORKING - CNI TO INGRESS
+============================================================
+
+01. CNI (CONTAINER NETWORK INTERFACE)
+------------------------------------------------------------
+- CNI manages Pod networking in AKS. It provides Pod IP addresses
+  and allows Pods to communicate with each other.
+- Azure CNI and Kubenet are two different AKS networking models.
+
+A. AZURE CNI OVERLAY (Recommended for most scenarios)
+   - Worker Nodes get IPs from the Azure VNet Subnet.
+   - Pods get IPs from a separate Pod CIDR, not the VNet Subnet.
+   - Pod-to-Pod communication works inside the cluster.
+   - Outbound traffic to external networks uses Node IP through SNAT.
+   - External networks cannot directly reach Overlay Pod IPs.
+
+B. AZURE CNI POD SUBNET (Flat Networking)
+   - Worker Nodes get IPs from their Node Subnet.
+   - Pods get IPs from a separate Azure VNet Subnet.
+   - Pods can be directly reachable from connected networks,
+     subject to routing and security rules.
+
+C. AZURE CNI NODE SUBNET (Legacy)
+   - Worker Nodes and Pods get IPs from the same Azure Subnet.
+   - Consumes more VNet IP addresses.
+   - Legacy option; generally avoid for new designs.
+
+D. KUBENET (Legacy)
+   - Worker Nodes get IPs from the Azure VNet Subnet.
+   - Pods get IPs from a separate Pod CIDR.
+   - Uses routing rules (UDRs) to route Pod traffic.
+   - Retires on 31 March 2028; plan migration to Azure CNI Overlay.
+
+02. POD NETWORK
+------------------------------------------------------------
+- Every Pod gets its own IP address.
+- Pods can communicate with other Pods, even when they run
+  on different Worker Nodes.
+- Pod IPs can change when Pods are recreated.
+
+EXAMPLE:
+  WORKER NODE 1                 WORKER NODE 2
+  Node IP: 10.0.1.4             Node IP: 10.0.1.5
+       |                             |
+  Frontend Pod                  Backend Pod
+  10.244.1.10                   10.244.2.10
+       |                             |
+       +--------- POD NETWORK -------+
+
+REMEMBER:
+  Node IP = IP address of the Worker Node VM.
+  Pod IP  = IP address assigned to a Kubernetes Pod.
+
+03. KUBERNETES SERVICE
+------------------------------------------------------------
+- A Service provides one stable address to access a group of Pods.
+- Pod IPs can change, but the Service address remains the same.
+- It forwards traffic to the available Pods selected by the Service.
+
+EXAMPLE:
+  BACKEND SERVICE
+    Name       = backend-service
+    ClusterIP  = 10.0.0.50
+    Port       = 80
+    Target Port= 8080
+          |
+     +----+----+
+     |    |    |
+    Pod 1 Pod 2 Pod 3
+    :8080 :8080 :8080
+
+  Frontend accesses:
+    http://backend-service:80
+
+REMEMBER:
+  Service IP = Virtual IP used to access the Service.
+  Pod IP     = IP address of an individual Pod.
+
+04. TYPES OF KUBERNETES SERVICES
+------------------------------------------------------------
+A. CLUSTERIP (DEFAULT)
+   - Provides an internal IP to access a group of Pods.
+   - Used for communication between applications inside AKS.
+   Example: Frontend Pod -> Backend Service -> Backend Pods.
+
+   Access:
+     http://backend-service:80
+
+B. NODEPORT
+   - Opens the same assigned port on all Worker Nodes
+     to access a Kubernetes Service.
+   - Node IP = Private IP of an AKS Worker Node VM.
+   - NodePort = Port assigned to that Kubernetes Service.
+
+   EXAMPLE:
+     Worker Node 1 IP = 10.0.1.4
+     Worker Node 2 IP = 10.0.1.5
+     Backend Service NodePort = 32080
+
+     Access:
+       10.0.1.4:32080
+       10.0.1.5:32080
+
+   - Traffic enters through the Worker Node and is forwarded
+     to a suitable Backend Pod.
+   - The client must have network access to the Worker Node.
+   - NodePort does not automatically make the application
+     accessible over the Internet.
+
+C. LOADBALANCER
+   - Exposes a Kubernetes Service through an Azure Load Balancer.
+   - AKS creates and configures the Azure Load Balancer.
+   - Used when users need external or internal access through
+     a Load Balancer.
+
+   EXAMPLE:
+     Azure Load Balancer Public IP = 20.50.60.70
+     Service Port                 = 80
+
+     External access:
+       http://20.50.60.70:80
+
+   - Azure Load Balancer is an Azure resource and may cost money.
+
+D. EXTERNALNAME
+   - Connects a Kubernetes Service name to an external DNS name.
+   - Does not create a Load Balancer or forward traffic to Pods.
+
+05. INGRESS
+------------------------------------------------------------
+- Ingress manages HTTP/HTTPS routing to different Kubernetes Services.
+- It can route traffic using a domain name or URL path.
+- Ingress has two important parts:
+
+  A. INGRESS RESOURCE
+     - Contains the routing rules.
+     - Defines which Service should receive the request.
+
+  B. INGRESS CONTROLLER
+     - Reads and applies those routing rules.
+     - Receives HTTP/HTTPS requests.
+     - Forwards requests to the correct Service.
+     - Example: NGINX Ingress Controller.
+
+EXAMPLE:
+  https://icms.example.com/      -> Frontend Service
+  https://icms.example.com/api   -> Backend Service
+
+REMEMBER:
+  Ingress Resource   = Routing rules.
+  Ingress Controller = Handles the actual traffic routing.
+  Ingress is NOT a Kubernetes Service type.
+
+06. LOAD BALANCER vs INGRESS
+------------------------------------------------------------
+AZURE LOAD BALANCER:
+  - Works at Layer 4 (TCP/UDP).
+  - Forwards traffic using IP addresses and ports.
+  - Commonly used to expose a Kubernetes Service.
+
+INGRESS:
+  - Handles Layer 7 (HTTP/HTTPS) traffic.
+  - Routes requests using domain names and URL paths.
+  - Sends requests to different Kubernetes Services.
+
+EXAMPLE:
+  /      -> Frontend Service
+  /api   -> Backend Service
+
+NOTE:
+- A common setup uses an Azure Load Balancer in front of
+  an Ingress Controller.
+- They work together; they are not necessarily alternatives.
+
+07. COMPLETE ICMS APPLICATION TRAFFIC FLOW
+------------------------------------------------------------
+                    INTERNET USER
+                         |
+                         v
+              https://icms.example.com
+                         |
+                         v
+                    PUBLIC DNS
+                         |
+                         v
+                AZURE LOAD BALANCER
+                  (Public IP Address)
+                         |
+                         v
+                 INGRESS CONTROLLER
+                    (e.g. NGINX)
+                         |
+                  CHECKS ROUTING RULES
+                         |
+              +----------+----------+
+              |                     |
+              v                     v
+       FRONTEND SERVICE       BACKEND SERVICE
+          (ClusterIP)            (ClusterIP)
+              |                     |
+              v                     v
+         ANGULAR PODS           .NET API PODS
+              |                     |
+              +----------+----------+
+                         |
+                         v
+                    POD NETWORK
+                         |
+                         v
+                 AZURE CNI OVERLAY
+              (Pod IPs and Connectivity)
+
+TRAFFIC ROUTING:
+  /      -> Frontend Service -> Angular Pods
+  /api   -> Backend Service  -> .NET API Pods
+
+NOTE:
+- CNI provides Pod IPs and network connectivity.
+- Ingress Controller checks the HTTP/HTTPS routing rules.
+- Services provide stable access to application Pods.
+- NodePort is another way to expose a Service.
+- NodePort is not required in this Ingress-based setup.
+
+08. QUICK REVISION
+------------------------------------------------------------
+  COMPONENT           WHAT IT DOES
+  ----------------------------------------------------------
+  CNI                 Provides Pod IPs and connectivity.
+  Kubenet             Legacy Pod networking model using UDRs.
+  Pod Network         Allows Pods to communicate with each other.
+  ClusterIP           Provides internal access to Pods.
+  NodePort            Exposes a Service through Worker Node IP + port.
+  LoadBalancer        Exposes a Service through Azure Load Balancer.
+  Ingress Resource    Contains HTTP/HTTPS routing rules.
+  Ingress Controller  Applies rules and forwards requests.
+
+============================================================
+IMPORTANT INTERVIEW POINTS
+============================================================
+1. CNI and Kubenet handle Pod networking.
+2. Node IP belongs to the Worker Node VM.
+3. NodePort belongs to the Kubernetes Service.
+4. Service IP is virtual; Pod IP belongs to an individual Pod.
+5. ClusterIP and NodePort are Kubernetes Service types.
+6. LoadBalancer Service integrates with Azure Load Balancer.
+7. Ingress is a separate resource, not a Service type.
+8. Ingress Resource contains rules; Ingress Controller
+   handles the actual routing.
+
+COMMON TRAFFIC FLOW:
+Internet -> Load Balancer -> Ingress Controller
+         -> Service -> Application Pod
+
+============================================================
+```

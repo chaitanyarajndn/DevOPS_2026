@@ -1,0 +1,242 @@
+Q18. How do you design a highly available application?
+
+I design the application in such a way that failure of a single VM, availability zone or infrastructure component does not make the entire application unavailable.
+
+My approach:
+
+1. Deploy multiple application instances instead of relying on a single VM.
+2. Use Availability Zones to distribute instances across separate datacenter locations within a region.
+3. Use Azure Load Balancer or Application Gateway to distribute incoming traffic.
+4. Use a highly available database configuration.
+5. Configure autoscaling to handle increased traffic.
+6. Use Azure Monitor and Application Insights to monitor application health.
+7. Plan disaster recovery using a secondary Azure region.
+
+Example:
+If one application VM becomes unavailable, the load balancer sends traffic to the healthy VM.
+
+My objective is to avoid single points of failure and keep the application available during infrastructure failures.
+
+
+Q19. How do you implement autoscaling in Azure?
+
+Autoscaling automatically increases or decreases resources based on workload demand.
+
+I would first identify which application component needs scaling and then select the appropriate Azure scaling option.
+
+1. Azure Virtual Machine Scale Sets:
+   - Automatically add or remove VM instances based on CPU, memory or other configured metrics.
+
+2. Azure App Service:
+   - Scale out by increasing the number of application instances.
+   - Configure autoscale rules based on metrics and schedules.
+
+3. AKS:
+   - Horizontal Pod Autoscaler (HPA) increases or decreases pod replicas.
+   - Cluster Autoscaler adds or removes worker nodes based on pod scheduling requirements.
+
+4. Azure Monitor:
+   - Configure autoscale rules, thresholds and alerts.
+
+Example:
+If application CPU utilization remains above 70%, autoscaling can add more instances.
+When traffic decreases, instances can be reduced.
+
+I would also configure minimum and maximum instance limits to control cost and maintain availability.
+
+
+Q20. How would you deploy a monolithic application on Azure?
+
+First, I would understand the application's technology stack, operating system requirements, database dependencies and expected workload.
+
+Based on these requirements, I would select the appropriate Azure services.
+
+Deployment approach:
+
+1. Frontend and Backend:
+   - Deploy on Azure App Service if the application is compatible.
+   - Otherwise, use Azure VMs.
+
+2. Database:
+   - Use Azure SQL Database for a compatible SQL Server workload.
+   - Select another managed database service based on application requirements.
+
+3. Networking:
+   - Configure VNet integration or private connectivity where required.
+   - Use Application Gateway with WAF if application-level routing and protection are needed.
+
+4. Security:
+   - Use Microsoft Entra ID for authentication where applicable.
+   - Store connection strings and secrets in Azure Key Vault.
+   - Use Managed Identity wherever supported.
+
+5. Availability:
+   - Deploy multiple application instances.
+   - Configure autoscaling and database availability.
+
+6. Deployment:
+   - Build the application and create a deployment package or container image.
+   - Deploy through Azure DevOps or GitHub Actions.
+   - Use deployment slots if supported by the selected App Service plan.
+
+Note:
+A monolithic application can also run in a single deployment unit on Azure VMs or AKS. The choice depends on application requirements.
+
+
+Q21. How do you implement zero-downtime deployment?
+
+Zero-downtime deployment means releasing a new application version without interrupting service for users.
+
+My approach:
+
+1. Deploy the new application version alongside the existing version.
+2. Do not immediately remove the existing application instances.
+3. Test the new version using health checks and validation.
+4. Gradually or completely shift traffic to the new version using the selected deployment strategy.
+5. Monitor application errors, response time and availability.
+6. Keep the previous version available for rollback.
+
+Common deployment strategies:
+
+Blue-Green:
+   Deploy the new version in a separate environment and switch traffic after validation.
+
+Canary:
+   Initially send a small percentage of traffic to the new version and gradually increase it.
+
+Rolling Deployment:
+   Update application instances in batches while keeping other instances available.
+
+Important:
+Zero downtime also depends on database compatibility, session handling and backward-compatible application changes. A deployment strategy alone cannot guarantee zero downtime.
+
+
+Q22. How do you design a three-tier application?
+
+A three-tier application separates the application into three layers: Presentation, Application and Data.
+
+1. PRESENTATION TIER
+   - Handles the user interface.
+   - Example: Angular frontend.
+   - Can be hosted on Azure App Service or another suitable hosting service.
+
+2. APPLICATION TIER
+   - Handles business logic and application processing.
+   - Example: .NET backend API.
+   - Can run on App Service, Azure VMs or AKS.
+
+3. DATA TIER
+   - Stores application data.
+   - Example: Azure SQL Database.
+   - Can use private connectivity through Private Endpoint.
+
+NETWORK DESIGN:
+
+Internet / Users
+       |
+       v
+Application Gateway + WAF
+       |
+       v
+Frontend Tier
+       |
+       v
+Backend Tier
+       |
+       v
+Database Tier
+
+SECURITY:
+- Use NSGs to control communication between tiers.
+- Allow only required ports between application components.
+- Keep the database private.
+- Store credentials and secrets in Azure Key Vault.
+- Use Managed Identity wherever supported.
+
+AVAILABILITY:
+- Deploy multiple application instances.
+- Configure autoscaling.
+- Use database high availability features.
+
+
+Q23. How do you troubleshoot application performance issues?
+
+I would troubleshoot from the application layer first, then move towards compute, database and network components.
+
+1. APPLICATION LOGS
+   - Check application logs for exceptions and errors.
+   - Check API response times and failed requests.
+   - Check application health and dependency failures.
+   - For .NET applications, check application logs and Application Insights.
+
+2. APPLICATION PERFORMANCE
+   - Check slow API endpoints.
+   - Identify high response times and HTTP 5xx errors.
+   - Check memory usage, CPU utilization and request volume.
+
+3. DATABASE
+   - Check slow SQL queries.
+   - Check active connections and connection pool usage.
+   - Check database CPU, memory and storage utilization.
+   - Check locks and deadlocks.
+
+4. COMPUTE
+   - Check VM or App Service CPU and memory utilization.
+   - Check whether the application is running out of resources.
+   - Check autoscaling configuration.
+
+5. NETWORK
+   - Check network latency and connectivity.
+   - Check DNS resolution.
+   - Check NSG, Azure Firewall and routing rules.
+
+AZURE MONITORING TOOLS:
+- Application Insights: Application requests, failures, dependencies and response times.
+- Log Analytics: Centralized log analysis using KQL.
+- Azure Monitor: Resource metrics, alerts and monitoring.
+- Network Watcher: Network connectivity and routing troubleshooting.
+
+My approach would be to identify whether the bottleneck is in the application, database, compute or network before making changes.
+
+
+Q24. How do you design an application for fault tolerance?
+
+Fault tolerance means designing an application so that it can continue working, even when some of its components fail.
+
+My approach:
+
+1. REMOVE SINGLE POINTS OF FAILURE
+   - Deploy multiple application instances.
+   - Avoid depending on a single VM or network component.
+
+2. AVAILABILITY ZONES
+   - Distribute application instances across multiple Availability Zones.
+   - This helps the application continue running if one zone becomes unavailable.
+
+3. LOAD BALANCING
+   - Use Azure Load Balancer or Application Gateway to send traffic to healthy instances.
+   - Configure health probes.
+
+4. DATABASE PROTECTION
+   - Use database high availability features.
+   - Configure backups and point-in-time recovery.
+   - Plan database failover where supported.
+
+5. APPLICATION RESILIENCE
+   - Implement retry mechanisms for temporary failures.
+   - Use timeouts and circuit breakers to avoid repeated calls to unavailable services.
+   - Handle failures gracefully.
+
+6. DISASTER RECOVERY
+   - Maintain a recovery plan for regional failures.
+   - Use a secondary Azure region when required.
+   - Define Recovery Time Objective (RTO) and Recovery Point Objective (RPO).
+
+7. MONITORING
+   - Use Azure Monitor and Application Insights.
+   - Configure alerts for failures and service degradation.
+
+Example:
+Suppose one backend VM fails. The load balancer detects that it is unhealthy and sends new requests to the remaining healthy instances.
+
+My objective is to ensure that failure of one component does not bring down the entire application.

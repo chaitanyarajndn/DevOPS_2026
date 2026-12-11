@@ -1,0 +1,312 @@
+FILE NAME: AKS_APPLICATION_GATEWAY_AGIC_BACKEND_POOL_NOTES.txt
+
+TOPIC: APPLICATION GATEWAY BACKEND POOL CONFIGURATION WITH AKS AND AGIC
+======================================================================
+
+1. UNDERSTAND THE BASIC CONCEPT
+----------------------------------------------------------------------
+- Application Gateway is the entry point for users accessing our ICMS
+  application from the internet.
+- Its backend pool contains the destinations where Application Gateway
+  forwards incoming application requests.
+- In our AKS architecture, the actual application runs inside Pods, so
+  AGIC configures the backend pool using the private IP addresses of
+  those application Pods.
+- We don't manually maintain these changing Pod IP addresses because
+  AGIC discovers application endpoints through Kubernetes resources.
+- AGIC stands for Application Gateway Ingress Controller, and it runs
+  inside AKS as a Pod.
+- AGIC monitors Kubernetes resources and automatically synchronizes
+  the required configuration with Azure Application Gateway.
+
+2. WHICH IP ADDRESS GOES INTO THE BACKEND POOL?
+----------------------------------------------------------------------
+Consider our ICMS application running inside AKS:
+
+  AKS CLUSTER
+  |
+  |-- FRONTEND
+  |    |-- Angular Pod 1  -> 10.0.0.6
+  |    |-- Angular Pod 2  -> 10.0.0.7
+  |    |
+  |    |-- frontend-service
+  |         ClusterIP: 10.2.0.10
+  |
+  |-- BACKEND
+       |-- .NET Pod 1     -> 10.0.0.8
+       |-- .NET Pod 2     -> 10.0.0.9
+       |
+       |-- backend-service
+            ClusterIP: 10.2.0.20
+
+  APPLICATION GATEWAY BACKEND POOLS:
+
+  FRONTEND POOL:
+    10.0.0.6  -> Angular Pod 1
+    10.0.0.7  -> Angular Pod 2
+
+  BACKEND POOL:
+    10.0.0.8  -> .NET Pod 1
+    10.0.0.9  -> .NET Pod 2
+
+  IMPORTANT IP DIFFERENCE:
+  - Pod IP: Identifies an individual application Pod and is the normal
+    AGIC backend target.
+  - ClusterIP: Provides a stable internal address for a Kubernetes
+    Service; AGIC uses Service information to discover application
+    endpoints rather than normally using ClusterIP as the backend target.
+  - Node IP: Identifies the Azure VM hosting the Pod; it is not normally
+    the direct backend target in the AGIC integration.
+  - API Server IP: Used for Kubernetes cluster management, not application
+    traffic through Application Gateway.
+
+  NOTE: All IP addresses above are examples, not actual ICMS addresses.
+
+3. HOW DOES AGIC KNOW WHICH POD IP TO ADD?
+----------------------------------------------------------------------
+- Kubernetes Deployment maintains the required number of application Pods.
+- Kubernetes Service uses label selectors to identify which Pods belong
+  to that application.
+- Kubernetes maintains endpoint information for the Service, identifying
+  the matching application Pods.
+- Kubernetes Ingress defines which Service should receive requests for
+  a particular hostname or URL path.
+- AGIC continuously monitors Deployment/Pod, Service and Ingress resources.
+- AGIC uses this information to identify application endpoints and
+  configure the corresponding Application Gateway backend pools.
+- Application Gateway then forwards requests to the configured backend
+  targets; AGIC itself does not handle the actual user traffic.
+
+4. WHAT HAPPENS WHEN A POD DIES? (VERY IMPORTANT)
+----------------------------------------------------------------------
+Consider that our frontend currently has two Angular Pods:
+
+  INITIAL STATE:
+
+    Angular Pod 1: 10.0.0.6
+    Angular Pod 2: 10.0.0.7
+
+    Application Gateway Backend Pool:
+      10.0.0.6
+      10.0.0.7
+
+  NOW ANGULAR POD 1 CRASHES:
+
+  STEP 1 - KUBERNETES DETECTS THE FAILURE
+    Kubernetes detects that the existing Pod is no longer running or
+    healthy, depending on the failure and health checks.
+
+  STEP 2 - DEPLOYMENT CREATES A REPLACEMENT
+    If the Pod is managed by a Deployment, Kubernetes works to restore
+    the desired replica count by creating a replacement Pod.
+
+  STEP 3 - REPLACEMENT GETS AN IP ADDRESS
+    Kubernetes assigns an available Pod IP to the replacement.
+    For example, the new Pod receives 10.0.0.9 instead of 10.0.0.6.
+
+  STEP 4 - KUBERNETES UPDATES ENDPOINT INFORMATION
+    The Service endpoint information is updated to reflect the current
+    matching and ready application Pods.
+
+  STEP 5 - AGIC DETECTS THE CHANGE
+    AGIC monitors Kubernetes resources and detects the relevant changes
+    to the application Pods and Service.
+
+  STEP 6 - AGIC UPDATES APPLICATION GATEWAY
+    AGIC synchronizes the Application Gateway configuration and updates
+    the backend pool by removing the old endpoint and adding the new one.
+
+  STEP 7 - APPLICATION GATEWAY CHECKS BACKEND HEALTH
+    Application Gateway health probes check the backend targets.
+    Traffic is sent to healthy targets.
+
+  FINAL BACKEND POOL:
+
+    10.0.0.9  -> Replacement Angular Pod
+    10.0.0.7  -> Existing Angular Pod 2
+
+  REMEMBER:
+    Kubernetes creates the replacement Pod and assigns its IP.
+    AGIC detects the relevant Kubernetes changes and updates the
+    Application Gateway backend pool.
+
+5. WHAT AGIC DOES AND WHAT AGIC DOES NOT DO
+----------------------------------------------------------------------
+  AGIC DOES:
+  - Monitor Kubernetes Deployment/Pod, Service and Ingress resources.
+  - Discover the application endpoints associated with Services.
+  - Configure Application Gateway backend pools with current targets.
+  - Configure listeners, routing rules, backend settings and probes
+    based on supported Kubernetes Ingress configuration.
+  - Synchronize Application Gateway when relevant Kubernetes resources
+    change.
+
+  AGIC DOES NOT:
+  - Create replacement application Pods when an application Pod crashes.
+  - Assign IP addresses to Kubernetes Pods.
+  - Force a replacement Pod to reuse the previous Pod's IP address.
+  - Maintain application replica counts; Kubernetes Deployment does that.
+  - Handle actual incoming user requests; Application Gateway handles
+    the application traffic.
+
+6. IMPORTANT: AZURE CNI OVERLAY NETWORKING WITH AGIC
+----------------------------------------------------------------------
+Our selected AKS networking model is Azure CNI Overlay.
+
+  EXAMPLE:
+
+  AKS NODE SUBNET: 10.0.2.0/24
+  POD CIDR:        10.244.0.0/16
+
+  NODE 1: 10.0.2.4
+    Angular Pod: 10.244.1.10
+    .NET Pod:    10.244.1.20
+
+  NODE 2: 10.0.2.5
+    Angular Pod: 10.244.2.15
+    .NET Pod:    10.244.2.25
+
+  - Node IPs come from the Azure VNet subnet, whereas Pod IPs come from
+    the separate Pod CIDR.
+  - In ordinary Azure CNI Overlay networking, external resources cannot
+    directly reach Pod IPs using normal VNet routing.
+  - Microsoft supports AGIC with Azure CNI Overlay, starting with AGIC
+    version 1.9.1, subject to the documented networking requirements.
+  - Application Gateway and AKS must be deployed in the same VNet for
+    this Overlay integration; don't assume VNet peering is sufficient.
+  - The Application Gateway subnet must be /24 or smaller and delegated
+    to Microsoft.Network/applicationGateways.
+  - The supported configuration provides the required connectivity
+    between Application Gateway and Overlay application Pods.
+
+  IMPORTANT:
+  AGIC support for Overlay does not mean that Overlay Pod IPs become
+  generally reachable from every external VNet resource. Follow the
+  specific AGIC networking requirements.
+
+7. APPLICATION GATEWAY CONFIGURATION - ICMS EXAMPLE
+----------------------------------------------------------------------
+  COMPONENT                 EXAMPLE CONFIGURATION
+  --------------------------------------------------------------------
+  Application Gateway       agw-icms-prod
+  SKU                       WAF_v2
+  VNet                      vnet-icms-prod
+  Subnet                    snet-appgateway
+  Frontend IP               Public IP: 20.x.x.x
+  DNS                       icms.company.com -> Public IP
+  HTTP Listener             HTTPS / Port 443
+  Hostname                  icms.company.com
+  SSL Certificate           icms-wildcard-cert
+  WAF                       Enabled / Prevention mode
+
+  BACKEND POOLS:
+    Frontend Pool           Angular application Pod IPs
+    Backend Pool            .NET application Pod IPs
+
+  BACKEND SETTINGS:
+    Frontend                HTTP / Port 80 (example)
+    Backend                 HTTP / Port 80 (example)
+    Actual port             Must match the application configuration.
+
+  HEALTH PROBES:
+    Frontend                HTTP / Path /
+    Backend                 HTTP / Path /health
+    Expected response       HTTP 200 (example)
+
+  ROUTING RULE:
+    /                       -> Frontend backend pool
+    /api/*                  -> Backend API pool
+
+  These are example values. AGIC manages the Kubernetes-related
+  Application Gateway configuration according to the Ingress resources
+  and supported annotations.
+
+8. WHO MANAGES WHICH COMPONENT?
+----------------------------------------------------------------------
+  Azure Infrastructure Engineer:
+    Creates Application Gateway, its dedicated subnet, Public IP,
+    networking, WAF policy and required infrastructure permissions.
+
+  Kubernetes / Application Team:
+    Maintains Deployment, Service and Ingress resources for the
+    application.
+
+  AGIC:
+    Monitors Kubernetes resources and synchronizes Application Gateway
+    listeners, backend pools, routing rules, backend settings and probes.
+
+  IMPORTANT:
+  By default, AGIC assumes ownership of the linked Application Gateway
+  configuration. Don't independently maintain competing backend pools,
+  listeners or routing rules in the Azure Portal.
+
+9. COMMANDS TO VERIFY THE CONFIGURATION
+----------------------------------------------------------------------
+  # Check application Pods and their IP addresses
+  kubectl get pods -n icms -o wide
+
+  # Check Kubernetes Services and ClusterIP addresses
+  kubectl get svc -n icms -o wide
+
+  # Check Service endpoint information
+  kubectl get endpoints -n icms
+
+  # Check modern EndpointSlice resources
+  kubectl get endpointslices -n icms
+
+  # Check Ingress resources
+  kubectl get ingress -n icms
+
+  # Check AGIC Pod
+  kubectl get pods -A --selector app=ingress-azure
+
+  # Check AGIC logs
+  kubectl logs <agic-pod-name> -n <agic-namespace>
+
+  # Check Application Gateway backend pool
+  Azure Portal -> Application Gateway -> Backend pools
+  Compare the backend IPs with the application Pod IPs.
+
+10. INTERVIEW QUESTION: HOW DO YOU HANDLE DYNAMIC POD IPS?
+----------------------------------------------------------------------
+  QUESTION:
+  "Pod IP addresses are dynamic. If a Pod crashes and Kubernetes creates
+  a replacement with a different IP, how does Application Gateway handle
+  this situation?"
+
+  ANSWER:
+  "We use Application Gateway with AGIC integration. AGIC continuously
+  monitors Kubernetes Deployment/Pod, Service and Ingress resources.
+  Kubernetes maintains the application endpoints and updates them when
+  Pods are replaced. AGIC detects these changes and synchronizes the
+  Application Gateway backend pools with the current Pod IP addresses.
+  Therefore, we don't manually maintain individual Pod IPs or require
+  replacement Pods to reuse their previous IP addresses."
+
+11. OFFICIAL MICROSOFT LEARN REFERENCES
+----------------------------------------------------------------------
+  1. Application Gateway Ingress Controller overview:
+     https://learn.microsoft.com/en-us/azure/application-gateway/ingress-controller-overview
+
+  2. AGIC troubleshooting and backend pool verification:
+     https://learn.microsoft.com/en-us/troubleshoot/azure/application-gateway/ingress-controller-troubleshoot
+
+  3. Application Gateway components:
+     https://learn.microsoft.com/en-us/azure/application-gateway/application-gateway-components
+
+  4. Azure CNI Overlay networking:
+     https://learn.microsoft.com/en-us/azure/aks/concepts-network-azure-cni-overlay
+
+  5. AKS CNI networking comparison:
+     https://learn.microsoft.com/en-us/azure/aks/concepts-network-cni-overview
+
+======================================================================
+FINAL REVISION:
+
+KUBERNETES  = Creates and replaces application Pods; assigns Pod IPs.
+SERVICE     = Identifies the application Pods through label selectors.
+ENDPOINTS   = Maintains information about the current Service endpoints.
+INGRESS     = Defines hostname/path-based application routing.
+AGIC        = Discovers endpoints and updates Application Gateway.
+APP GATEWAY = Receives user traffic and forwards it to backend Pods.
+======================================================================

@@ -1,0 +1,252 @@
+
+
+06. AKS CONTAINER & ACR INTEGRATION
+======================================================================
+1. CONTAINER IMAGE vs CONTAINER – BASIC UNDERSTANDING
+======================================================================
+- Container Image = Read-only package containing application code, runtime, libraries and dependencies required to run an application.
+- Container = Running instance of a container image.
+- Image is stored in a Container Registry; container runs on a Worker Node through the container runtime.
+- AKS uses containerd as its container runtime to download images and run containers.
+- Example: ICMS .NET Backend image is stored in ACR; AKS Worker Node pulls that image and starts a Backend container inside a Pod.
+
+FLOW:
+Application Image → Container Registry → AKS Worker Node → Container Runtime → Container → Pod
+
+IMPORTANT:
+Image = Package | Container = Running instance | Pod = Kubernetes resource that runs one or more containers.
+----------------------------------------------------------------------
+2. AZURE CONTAINER REGISTRY (ACR)
+----------------------------------------------------------------------
+- ACR = Azure Container Registry; a managed Azure service used to store and manage container images and related artifacts.
+- It acts as a centralized private registry for application images.
+- Example repositories: icms-frontend, icms-backend.
+- Image naming format:
+  <registry-name>.azurecr.io/<repository>:<tag>
+  Example: novaregistry.azurecr.io/icms-backend:v1.0
+- Repository = Collection of related images; Tag = Version/label identifying an image.
+- ACR supports image push, pull, import, repository management and access control.
+
+ACR SKUs:
+BASIC    → 10 GiB included storage; suitable for learning and development.
+STANDARD → 100 GiB included storage; suitable for higher usage and standard workloads.
+PREMIUM  → 500 GiB included storage; supports Private Endpoint, geo-replication and advanced networking features.
+
+IMPORTANT:
+- SKU selection depends on storage, performance, availability and networking requirements.
+- Private Endpoint and geo-replication require Premium.
+- All three SKUs support repository-scoped permissions.
+----------------------------------------------------------------------
+3. HOW AKS CONNECTS TO ACR – IMAGE PULL FLOW
+----------------------------------------------------------------------
+SCENARIO: ICMS application deployment
+- Platform team builds and pushes Angular/.NET images into ACR.
+- AKS receives the image name through the deployment configuration (for example, a Helm chart).
+- Kubernetes schedules the Pod on a Worker Node.
+- Kubelet on that Worker Node requests the container runtime to pull the image.
+- Kubelet identity authenticates with ACR using its assigned permissions.
+- Container runtime downloads the image and starts the container.
+
+FLOW:
+Platform Team → Build Image → Push to ACR
+                              |
+                              v
+                       ACR Repository
+                              |
+                              v
+                      AKS Worker Node
+                              |
+                         Kubelet
+                              |
+                       Containerd
+                              |
+                        Pull Image
+                              |
+                              v
+                         Container
+                              |
+                              v
+                            Pod
+
+IMPORTANT:
+- Kubelet Identity is used for AKS node authentication to ACR.
+- Control Plane Identity is NOT the identity normally used for image pulls.
+- Image pulling happens on Worker Nodes, not on the AKS control plane.
+----------------------------------------------------------------------
+4. AKS + ACR AUTHENTICATION AND PERMISSIONS
+----------------------------------------------------------------------
+- AKS commonly uses its kubelet Managed Identity to authenticate to ACR.
+- The kubelet identity needs the correct image-pull permission on the registry.
+- For a traditional RBAC Registry permissions mode, assign AcrPull.
+- For an ABAC-enabled registry using RBAC Registry + ABAC Repository Permissions, use Container Registry Repository Reader instead.
+- Do not assume AcrPull works for every ACR authorization mode.
+
+ATTACH EXISTING ACR TO AKS:
+  az aks update -g <aks-rg> -n <aks-name> --attach-acr <acr-name>
+
+DETACH ACR:
+  az aks update -g <aks-rg> -n <aks-name> --detach-acr <acr-name>
+
+CHECK KUBELET IDENTITY:
+  az aks show -g <aks-rg> -n <aks-name> --query identityProfile.kubeletidentity
+
+MANUAL ROLE ASSIGNMENT:
+  az role assignment create \
+    --assignee <kubelet-principal-id> \
+    --role "AcrPull" \
+    --scope <acr-resource-id>
+
+NOTE:
+- The manual AcrPull example applies to registries using the traditional RBAC Registry permission mode.
+- For ABAC-enabled registries, assign Container Registry Repository Reader instead.
+- The --attach-acr shortcut is not supported for ABAC-enabled registries using RBAC Registry + ABAC Repository Permissions.
+- AKS and ACR can be in different subscriptions within the same Microsoft Entra tenant for the managed identity integration.
+----------------------------------------------------------------------
+5. ACR NETWORKING AND PRIVATE CONNECTIVITY
+----------------------------------------------------------------------
+- ACR can be accessed through its public endpoint or private connectivity, depending on registry network configuration.
+- For enterprise environments, ACR Premium supports Private Endpoint through Azure Private Link.
+- Private Endpoint provides a private IP address inside the selected VNet for accessing ACR.
+- AKS Worker Nodes must have network connectivity and correct DNS resolution to reach the private registry endpoint.
+- Private DNS Zone: privatelink.azurecr.io; DNS configuration must resolve the registry endpoint correctly.
+- When public network access is disabled, image pulls must use the configured private connectivity path.
+- Required registry REST and data endpoints must be reachable through firewall, routing and DNS configuration.
+
+ARCHITECTURE:
+AKS WORKER NODE
+       |
+       v
+VNET / SUBNET
+       |
+       v
+PRIVATE ENDPOINT
+       |
+       v
+AZURE CONTAINER REGISTRY (PREMIUM)
+       |
+       v
+IMAGE REPOSITORY
+
+AZURE PORTAL:
+ACR → Networking → Public access / Private access
+ACR → Networking → Private endpoint connections
+Private DNS Zone → DNS records and VNet links
+
+IMPORTANT:
+- Private Endpoint requires Premium SKU.
+- Private Endpoint alone is not sufficient; DNS and network connectivity must also work.
+----------------------------------------------------------------------
+6. IMAGE PULL POLICY AND IMAGE VERSIONING
+----------------------------------------------------------------------
+IMAGE PULL POLICY:
+- imagePullPolicy controls when Kubernetes asks the container runtime to pull an image.
+
+OPTIONS:
+Always          → Always checks the registry for the image when starting a container; cached layers can still be reused.
+IfNotPresent    → Uses the locally available image if present; otherwise pulls it.
+Never           → Never pulls the image; requires it to be available locally.
+
+IMPORTANT:
+- Default policy depends on the image tag and whether imagePullPolicy was explicitly specified.
+- Images tagged :latest generally default to Always.
+- Images with a non-latest tag generally default to IfNotPresent.
+- IfNotPresent can use an older locally cached image when the same tag is reused.
+- Prefer unique version tags such as v1.0, v1.1 or build numbers instead of repeatedly overwriting :latest.
+
+EXAMPLE:
+novaregistry.azurecr.io/icms-backend:v1.0
+novaregistry.azurecr.io/icms-backend:v1.1
+
+INFRASTRUCTURE ENGINEER'S RESPONSIBILITY:
+- Ensure registry availability, access permissions and network connectivity.
+- Verify correct image repository and tag during deployment.
+- Coordinate image availability with the platform/application team.
+----------------------------------------------------------------------
+7. ACR BASIC COMMANDS + TROUBLESHOOTING
+----------------------------------------------------------------------
+LOGIN:
+  az login
+  az acr login --name <acr-name>
+
+REGISTRY INFORMATION:
+  az acr list -o table
+  az acr show -n <acr-name> -o table
+
+LIST REPOSITORIES:
+  az acr repository list -n <acr-name> -o table
+
+LIST IMAGE TAGS:
+  az acr repository show-tags -n <acr-name> --repository <repository-name> -o table
+
+IMPORT IMAGE:
+  az acr import \
+    --name <acr-name> \
+    --source docker.io/library/nginx:latest \
+    --image nginx:latest
+
+PUSH / PULL (WHEN WORKING WITH LOCAL DOCKER):
+  docker pull nginx:latest
+  docker tag nginx:latest <acr-name>.azurecr.io/nginx:v1
+  docker push <acr-name>.azurecr.io/nginx:v1
+  docker pull <acr-name>.azurecr.io/nginx:v1
+
+AKS TROUBLESHOOTING:
+  kubectl get pods -n <namespace>
+  kubectl describe pod <pod-name> -n <namespace>
+  kubectl get events -n <namespace> --sort-by=.metadata.creationTimestamp
+
+COMMON ERRORS:
+ImagePullBackOff:
+- Kubernetes repeatedly failed to pull the required image.
+- Check the actual error in Pod Events.
+
+ErrImagePull:
+- Image pull operation failed.
+- Check image name, tag, authentication and network access.
+
+401 Unauthorized:
+- Check kubelet identity and correct ACR role assignment.
+
+403 Forbidden:
+- Check registry authorization mode, assigned role and scope.
+
+Image not found / Manifest unknown:
+- Check repository name, image tag and whether image exists in ACR.
+
+DNS / Network failure:
+- Check Private Endpoint, Private DNS Zone, VNet connectivity, firewall and required registry endpoints.
+
+======================================================================
+INTERVIEW QUESTIONS – QUICK REVISION
+======================================================================
+Q1. What is ACR?
+    → Azure-managed private container registry used to store container images and artifacts.
+
+Q2. Who pulls images from ACR in AKS?
+    → Kubelet identity on the Worker Node authenticates to ACR; containerd performs the image pull.
+
+Q3. Which permission is required for ACR image pulls?
+    → AcrPull for traditional RBAC Registry mode; Container Registry Repository Reader for ABAC-enabled repositories.
+
+Q4. What happens if AKS cannot access ACR?
+    → Pod creation may fail with ImagePullBackOff or ErrImagePull.
+
+Q5. Why use ACR Private Endpoint?
+    → To provide private connectivity to the registry through Azure Private Link.
+
+Q6. Difference between Image and Container?
+    → Image is the package; Container is its running instance.
+
+Q7. What is imagePullPolicy?
+    → It controls when Kubernetes requests an image pull.
+
+Q8. Which ACR SKU supports Private Endpoint?
+    → Premium.
+
+Q9. Can AKS and ACR be in different subscriptions?
+    → Yes, managed identity integration supports different subscriptions within the same Microsoft Entra tenant.
+
+Q10. What is the difference between ACR and AKS?
+     → ACR stores container images; AKS runs and orchestrates containerized workloads.
+======================================================================
+```

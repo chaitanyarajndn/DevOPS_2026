@@ -1,0 +1,309 @@
+======================================================================
+              AZURE KUBERNETES SERVICE (AKS)
+                  TOPIC 01 - ARCHITECTURE OVERVIEW
+======================================================================
+1. WHAT IS AKS?
+   - Azure Kubernetes Service (AKS) is a managed Kubernetes service provided by Microsoft Azure.
+   - It allows us to deploy, manage and scale containerized applications.
+   - Microsoft manages the Kubernetes Control Plane, while customers configure and manage worker infrastructure and application workloads.
+   - AKS integrates with Azure services such as Virtual Machines, VM Scale Sets, Virtual Networks, Load Balancers and Managed Disks.
+   - From a Cloud Infrastructure perspective, AKS provides managed container orchestration using Azure infrastructure resources.
+
+2. MAIN AKS ARCHITECTURE
+   AKS architecture has two primary components:
+   A. CONTROL PLANE (Microsoft Managed)
+      - Responsible for managing and orchestrating the Kubernetes cluster.
+      - Receives cluster requests and manages workload scheduling and cluster operations.
+      - Includes API Server, etcd, Scheduler, Controller Manager and Cloud Controller Manager.
+      - Microsoft hosts and maintains the underlying Control Plane infrastructure.
+      - We don't manage or directly access the underlying Control Plane VMs.
+   B. WORKER NODES (Azure Infrastructure)
+      - Worker Nodes are Azure Virtual Machines (VMs) that run application workloads.
+      - Worker Nodes are grouped into Node Pools.
+      - By default, AKS uses Virtual Machine Scale Sets (VMSS) to manage worker VMs.
+      - AKS also supports Virtual Machines Node Pools, where AKS directly manages individual VMs.
+      - We configure node count, VM size, OS, scaling and other node pool settings depending on the cluster mode.
+
+3. HOW AKS ARCHITECTURE WORKS
+   Azure Subscription
+        |
+        |-----------------------------------------
+        |                                        |
+        v                                        v
+   AKS Resource Group                     Node Resource Group
+   (Created by User)                      (Created by AKS)
+        |                                        |
+        |-- AKS Cluster Resource                 |-- VM Scale Sets (Default)
+                                                 |-- Worker Node VMs
+                                                 |-- Network Interfaces
+                                                 |-- Load Balancer (If Applicable)
+                                                 |-- Managed Disks
+                                                 |-- Other Supporting Resources
+   CONTROL PLANE:
+   - Microsoft-managed infrastructure.
+   - Not deployed as customer-managed VMs inside MC_*.
+   WORKER INFRASTRUCTURE:
+   - Worker VMs run in our Azure subscription.
+   - Node Resource Group contains infrastructure, networking and storage resources REQUIRED TO RUN Worker VMs.
+   IMPORTANT:
+   - Existing VNet and Subnet can belong to a different Resource Group.
+   - Therefore, not every AKS-related Azure resource must exist inside MC_*.
+   - Exact resources depend on cluster configuration and integrations.
+
+4. UNDERSTANDING AKS RESOURCE GROUPS
+   A. AKS RESOURCE GROUP
+      - Resource Group in which we create the AKS cluster.
+      - Contains the AKS managed cluster resource.
+      - We select this Resource Group during cluster creation.
+      - Example: rg-aks-production
+   B. NODE RESOURCE GROUP (MC_*)
+      - Automatically created by the AKS resource provider during cluster deployment.
+      - Contains infrastructure, networking and storage resources REQUIRED TO RUN Worker VMs.
+      - Example: MC_rg-aks-production_aks-prod_centralindia
+      - Contains resources such as VMSS, Virtual Machines, Managed Disks and associated networking resources.
+      - AKS manages the lifecycle of these resources.
+   IMPORTANT:
+   Avoid manually modifying or deleting resources inside MC_*.
+   Manual changes can interfere with AKS cluster operations.
+
+5. UNDERSTANDING NODE POOLS
+   - A Node Pool is a group of worker nodes having a common configuration.
+   - Every AKS cluster requires a System Node Pool.
+   - System Node Pool primarily runs critical Kubernetes system workloads such as CoreDNS and konnectivity-agent.
+   - User Node Pools are primarily intended for application workloads.
+   - We can create multiple User Node Pools with different VM sizes and configurations.
+   - In AKS Standard, we have greater control over node pool configuration and lifecycle.
+   - AKS Automatic manages system node pools and node provisioning on our behalf.
+   EXAMPLE:
+   AKS CLUSTER
+       |
+       |-- System Node Pool
+       |       |-- Worker VM 1
+       |       |-- Worker VM 2
+       |
+       |-- User Node Pool
+               |-- Worker VM 1
+               |-- Worker VM 2
+
+6. UNDERSTANDING COMPUTE OPTIONS: VMSS vs VM vs NAP
+   A. VIRTUAL MACHINE SCALE SET (VMSS)
+      - A group of Azure VMs managed as a scalable set.
+      - AKS manages the VMSS model to maintain consistency across nodes.
+      - Supports scaling within the same VM size and configuration.
+      - Default and commonly used node pool infrastructure model.
+   B. VIRTUAL MACHINES (VM) NODE POOLS
+      - AKS directly manages the provisioning and bootstrapping of individual Azure VMs.
+      - Supports multiple VM sizes (SKUs) within the same node pool.
+      - Supports multi-SKU manual scaling and autoscaling.
+      - Useful when different workloads require different VM sizes without maintaining separate VMSS-based node pools.
+   C. NODE AUTO PROVISIONING (NAP)
+      - A managed node provisioning capability based on Karpenter.
+      - Automatically selects and provisions suitable VM configurations based on pending workload resource requirements.
+      - Manages node provisioning, scaling and lifecycle.
+      - Helps reduce manual VM sizing and node pool management.
+   DIFFERENCE:
+   VMSS = Group of VMs managed as a Scale Set.
+   VM   = Individual VMs managed directly by AKS.
+   NAP  = Automatically provisions suitable nodes based on workload requirements.
+   IMPORTANT:
+   - NAP is NOT another VM type.
+   - NAP is a node provisioning capability.
+   - AKS Automatic includes NAP by default.
+   - AKS Standard supports NAP as an optional capability.
+
+7. AKS STANDARD vs AKS AUTOMATIC
+   A. AKS STANDARD
+      - Provides greater control over cluster configuration.
+      - Administrator creates and manages node pools.
+      - Offers flexibility in networking, scaling and infrastructure configuration.
+      - Monitoring, security and scaling features can be configured according to requirements.
+      - Suitable when specific infrastructure customization and existing automation are required.
+   B. AKS AUTOMATIC
+      - Provides a more fully managed cluster experience.
+      - AKS manages system node pools and node provisioning.
+      - Includes preconfigured scaling, security and monitoring capabilities.
+      - Supports automatic cluster upgrades and node repair.
+      - Reduces day-to-day cluster management efforts.
+      - Suitable when production-ready defaults and reduced operational overhead are preferred.
+   DIFFERENCE:
+   STANDARD  = More infrastructure control and operational ownership.
+   AUTOMATIC = More Azure-managed operations and less manual configuration.
+   IMPORTANT:
+   Both modes use the same fundamental AKS architecture.
+   The main difference is the operational responsibility and level of management.
+
+8. AZURE PORTAL CONNECTION
+   During AKS creation, Azure Portal provides these configuration tabs:
+   BASICS:
+   - Subscription, Resource Group, Cluster Name and Region.
+   - Cluster mode and preset configuration.
+   NODE POOLS:
+   - Node Pool Name and Mode.
+   - VM Size, OS and Node Count.
+   - Availability Zones and Scaling.
+   NETWORKING:
+   - Network Plugin, VNet and Subnet.
+   - Pod CIDR, Service CIDR and Load Balancer.
+   OTHER TABS:
+   - Integrations
+   - Monitoring
+   - Security
+   - Advanced
+   - Tags
+   - Review + Create
+   OUR APPROACH:
+   We will explore each tab and its individual parameters when we reach its corresponding stage in our 12-stage roadmap.
+
+9. IMPORTANT INTERVIEW QUESTIONS
+   Q1. Who manages the AKS Control Plane?
+       Microsoft manages and operates the Control Plane.
+   Q2. Where do AKS Worker Nodes run?
+       They run as Azure Virtual Machines in the customer's subscription.
+   Q3. What is the purpose of MC_* Resource Group?
+       It contains infrastructure, networking and storage resources
+       required to run the worker VMs.
+   Q4. Does AKS automatically create VMSS?
+       By default, AKS uses VMSS for node pools.
+       It also supports Virtual Machines Node Pools.
+   Q5. What is the difference between System and User Node Pools?
+       System Node Pools primarily run critical Kubernetes system
+       workloads, while User Node Pools primarily run applications.
+   Q6. What is the difference between AKS Standard and Automatic?
+       Standard provides greater configuration control, while
+       Automatic provides more managed operations and defaults.
+   Q7. What is Node Auto Provisioning?
+       It automatically provisions suitable worker nodes based
+       on workload requirements.
+
+
+                         AZURE SUBSCRIPTION
+                                |
+             +------------------+-------------------+
+             |                                      |
+             v                                      v
+   AKS RESOURCE GROUP                       NODE RESOURCE GROUP
+   (e.g. rg-aks-prod)                       (e.g. MC_rg-aks-prod_...)
+             |                                      |
+             |                              Contains infrastructure,
+             |                              networking and storage
+             |                              resources required to
+             |                              run Worker VMs.
+             |                                      |
+             v                                      |
+      AKS CLUSTER RESOURCE                          |
+             |                                      |
+    +--------+--------------------------------------+--------+
+    |                                                       |
+    v                                                       v
++----------------------------+                  +----------------------------+
+|       CONTROL PLANE        |                  |       WORKER NODES         |
+|     (Azure Managed)        |                  |    (Azure VM Instances)    |
+|                            |                  |                            |
+|  1. kube-apiserver         |                  |  NODE POOLS                 |
+|     - Kubernetes API       |                  |                            |
+|                            |                  |  +----------------------+  |
+|  2. etcd                   |                  |  | SYSTEM NODE POOL     |  |
+|     - Cluster state        |                  |  |                      |  |
+|                            |                  |  | System Pods:         |  |
+|  3. kube-scheduler         |                  |  | - CoreDNS            |  |
+|     - Pod scheduling       |                  |  | - Konnectivity Agent |  |
+|                            |                  |  | - Metrics Server **  |  |
+|  4. kube-controller-       |                  |  +----------------------+  |
+|     manager                |                  |                            |
+|     - Maintains desired    |                  |  +----------------------+  |
+|       cluster state        |                  |  | USER NODE POOL       |  |
+|                            |                  |  |                      |  |
+|  5. cloud-controller-      |                  |  | APPLICATION WORKLOADS |  |
+|     manager                |                  |  |                      |  |
+|     - Azure integration    |                  |  |  +----------------+  |  |
+|     - Node/route/service   |                  |  |  | FRONTEND POD   |  |  |
+|       controllers          |                  |  |  |                |  |  |
+|                            |                  |  |  | Angular App    |  |  |
++-------------+--------------+                  |  |  +----------------+  |  |
+              |                                 |  |                      |  |
+              | Azure API / Cloud Integration   |  |  +----------------+  |  |
+              +-------------------------------->|  |  | BACKEND POD    |  |  |
+                                                |  |  |                |  |  |
+                                                |  |  | .NET API       |  |  |
+                                                |  |  +----------------+  |  |
+                                                |  +----------------------+  |
+                                                |                            |
+                                                +-------------+--------------+
+                                                              |
+                                                              v
+                                                +----------------------------+
+                                                | COMMON WORKER NODE         |
+                                                | COMPONENTS                 |
+                                                |                            |
+                                                | These components run on    |
+                                                | each Worker Node VM,       |
+                                                | including System and       |
+                                                | User Node Pool VMs.        |
+                                                |                            |
+                                                | 1. Kubelet                 |
+                                                |    - Manages Pod lifecycle |
+                                                |                            |
+                                                | 2. kube-proxy OR Cilium ** |
+                                                |    - Kubernetes Service    |
+                                                |      traffic routing       |
+                                                |                            |
+                                                | 3. containerd              |
+                                                |    - Container runtime     |
+                                                |                            |
+                                                | 4. cAdvisor functionality  |
+                                                |    - Container metrics     |
+                                                |    - Integrated with       |
+                                                |      kubelet               |
+                                                +----------------------------+
+
+
+** OPTIONAL / CONFIGURATION-DEPENDENT COMPONENTS
+------------------------------------------------
+1. Metrics Server:
+   May not be present depending on cluster configuration/add-ons.
+   It is not a separately chargeable Azure resource by itself.
+
+2. kube-proxy OR Cilium:
+   Depends on the selected AKS networking data plane.
+   Azure CNI Powered by Cilium uses Cilium instead of kube-proxy.
+
+3. Frontend and Backend placement:
+   Both workloads can run in the same User Node Pool.
+   Kubernetes scheduler decides which Worker Node runs each Pod.
+   They can run on the same VM or different VMs.
+
+4. Additional User Node Pools:
+   Created when workload isolation or different compute requirements
+   are needed. Additional VM capacity may cost money.
+
+5. Azure Load Balancer / NAT Gateway / Application Gateway:
+   Depends on the networking and traffic exposure design.
+   These Azure resources may cost money.
+
+6. Monitoring add-ons / services:
+   Depend on monitoring requirements and configuration.
+   Azure Monitor, Log Analytics and other services may incur charges.
+
+COST NOTES
+----------
+- Worker Node VMs: Cost money.
+- Additional Worker Nodes: Cost money.
+- Additional User Node Pools: May cost money due to their VMs.
+- Azure Load Balancer / NAT Gateway / Application Gateway: May cost money.
+- Log Analytics data ingestion and retention: May cost money.
+- AKS Control Plane: Pricing depends on the selected AKS tier.
+
+
+- What about cAdvisor?
+cAdvisor = Container Advisor
+- It collects container-level resource usage information.
+- Tracks CPU and memory consumption.
+- Helps monitor container resource utilization.
+- It is associated with the container metrics collection pipeline.
+- It is NOT a replacement for kubelet.
+- It is NOT one of the three core node components listed in Microsoft's current AKS architecture documentation.
+
+
+======================================================================
+                     END OF TOPIC 01
+======================================================================

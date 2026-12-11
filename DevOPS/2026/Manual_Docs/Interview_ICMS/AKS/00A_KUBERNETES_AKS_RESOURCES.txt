@@ -1,0 +1,539 @@
+============================================================
+       KUBERNETES / AKS RESOURCES - MEANING & COMMANDS
+============================================================
+
+01. WORKLOAD RESOURCES
+------------------------------------------------------------
+
+1. Pod
+   - A Pod is the smallest deployable unit in Kubernetes that runs one or more containers.
+   - It provides a shared network IP and storage environment to the containers running inside it.
+   COMMANDS:
+   kubectl get pods -A
+   kubectl describe pod <pod-name> -n <namespace>
+
+2. Deployment
+   - A Deployment manages application Pods and ensures the required number of replicas are always running.
+   - It also handles rolling updates, rollbacks and replacement of failed Pods.
+   COMMANDS:
+   kubectl get deployments -A
+   kubectl describe deployment <deployment-name> -n <namespace>
+
+3. ReplicaSet
+   - A ReplicaSet ensures that a specified number of identical Pod replicas are running at any time.
+   - If a Pod gets deleted or fails, it automatically creates another Pod to maintain the desired count.
+   COMMANDS:
+   kubectl get replicasets -A
+   kubectl describe replicaset <replicaset-name> -n <namespace>
+
+4. StatefulSet
+   - A StatefulSet manages applications that require stable Pod identities and persistent storage.
+   - It is commonly used for databases where each Pod needs its own identity and persistent data.
+   COMMANDS:
+   kubectl get statefulsets -A
+   kubectl describe statefulset <statefulset-name> -n <namespace>
+
+5. DaemonSet
+   - A DaemonSet ensures that a particular Pod runs on every eligible Kubernetes worker node.
+   - It is commonly used for monitoring agents, logging agents and node-level security agents.
+   COMMANDS:
+   kubectl get daemonsets -A
+   kubectl describe daemonset <daemonset-name> -n <namespace>
+
+6. Job
+   - A Job creates Pods to perform a specific task and ensures that the task completes successfully.
+   - It is commonly used for database migrations, backups and one-time processing tasks.
+   COMMANDS:
+   kubectl get jobs -A
+   kubectl describe job <job-name> -n <namespace>
+
+7. CronJob
+   - A CronJob runs Jobs automatically according to a predefined schedule.
+   - It is commonly used for scheduled backups, cleanup tasks and recurring database maintenance.
+   COMMANDS:
+   kubectl get cronjobs -A
+   kubectl describe cronjob <cronjob-name> -n <namespace>
+
+8. ReplicationController (Legacy)
+   - A ReplicationController ensures that a specified number of Pod replicas remain running.
+   - ReplicaSet has replaced it for most modern Kubernetes deployments.
+   COMMANDS:
+   kubectl get replicationcontrollers -A
+   kubectl describe replicationcontroller <name> -n <namespace>
+
+
+============================================================
+02. NETWORKING RESOURCES
+------------------------------------------------------------
+
+1. Service
+   - A Service provides a stable IP address and DNS name to access a group of application Pods.
+   - It forwards incoming traffic to the matching healthy Pods, even when Pod IP addresses change.
+
+   Service Types:
+   - ClusterIP: Provides internal cluster communication.
+   - NodePort: Exposes the application through a port on each worker node.
+   - LoadBalancer: Exposes the application through an external or internal cloud load balancer.
+   - ExternalName: Maps a Kubernetes Service name to an external DNS name.
+
+   COMMANDS:
+   kubectl get services -A
+   kubectl describe service <service-name> -n <namespace>
+
+2. Ingress
+   - Ingress manages HTTP and HTTPS traffic coming from outside the cluster to internal Services.
+   - It supports host-based and path-based routing, such as sending /frontend and /backend to different Services.
+   COMMANDS:
+   kubectl get ingress -A
+   kubectl describe ingress <ingress-name> -n <namespace>
+
+3. NetworkPolicy
+   - A NetworkPolicy controls which Pods can communicate with other Pods or external network endpoints.
+   - It defines ingress (incoming) and egress (outgoing) traffic rules between workloads.
+   COMMANDS:
+   kubectl get networkpolicies -A
+   kubectl describe networkpolicy <policy-name> -n <namespace>
+
+4. EndpointSlice
+   - EndpointSlice maintains the IP addresses and ports of backend endpoints associated with a Kubernetes Service.
+   - It helps Kubernetes manage Service endpoints efficiently, especially when a Service has many backend Pods.
+   COMMANDS:
+   kubectl get endpointslices -A
+   kubectl describe endpointslice <name> -n <namespace>
+
+5. Endpoints (Legacy)
+   - Endpoints maintains the IP addresses and ports of backend Pods associated with a Service.
+   - EndpointSlice has replaced it as the preferred mechanism for managing Service endpoints.
+   COMMANDS:
+   kubectl get endpoints -A
+   kubectl describe endpoints <name> -n <namespace>
+
+6. Gateway
+   - Gateway represents a network entry point that handles incoming traffic into the Kubernetes cluster.
+   - It defines how traffic enters the cluster and which listeners and routes can be used.
+   COMMANDS:
+   kubectl get gateways -A
+   kubectl describe gateway <gateway-name> -n <namespace>
+
+7. GatewayClass
+   - GatewayClass defines the type of Gateway controller responsible for managing Gateway resources.
+   - It connects a Gateway to its implementing controller, such as a supported ingress or gateway controller.
+   COMMANDS:
+   kubectl get gatewayclasses
+   kubectl describe gatewayclass <gatewayclass-name>
+
+8. HTTPRoute
+   - HTTPRoute defines rules for routing HTTP traffic to backend Kubernetes Services.
+   - It supports hostname, path and header-based routing.
+   COMMANDS:
+   kubectl get httproutes -A
+   kubectl describe httproute <route-name> -n <namespace>
+
+
+============================================================
+03. STORAGE RESOURCES
+------------------------------------------------------------
+
+IMPORTANT:
+Kubernetes uses different storage components. Do not confuse Pod Volumes, Persistent Volumes and Azure Managed Disks.
+
+1. Volume (Pod Volume)
+   - A Volume is a storage location attached to a Pod that containers inside that Pod can access.
+   - Depending on its type, it can use temporary storage (emptyDir), configuration data (ConfigMap) or persistent storage (PVC-backed volume).
+   COMMANDS:
+   kubectl describe pod <pod-name> -n <namespace>
+   kubectl get pod <pod-name> -n <namespace> -o yaml
+
+   NOTE: Pod Volumes are defined inside the Pod specification.
+         There is no separate kubectl get volumes command.
+
+2. PersistentVolume (PV)
+   - A PersistentVolume is a cluster-level storage resource that represents actual persistent storage available to Kubernetes.
+   - In AKS, it can represent an Azure Managed Disk or an Azure Files share provisioned for Kubernetes workloads.
+   COMMANDS:
+   kubectl get pv
+   kubectl describe pv <pv-name>
+
+3. PersistentVolumeClaim (PVC)
+   - A PVC is a request made by an application for persistent storage with a specified capacity and access mode.
+   - Kubernetes binds the PVC to a suitable PV, allowing the Pod to use that storage.
+   COMMANDS:
+   kubectl get pvc -A
+   kubectl describe pvc <pvc-name> -n <namespace>
+
+4. StorageClass
+   - A StorageClass defines how Kubernetes should dynamically provision persistent storage.
+   - In AKS, it can specify storage characteristics such as Azure Managed Disk or Azure Files, including performance and redundancy options.
+   COMMANDS:
+   kubectl get storageclass
+   kubectl describe storageclass <storageclass-name>
+
+5. VolumeAttachment
+   - VolumeAttachment represents the attachment of a storage volume to a worker node through a CSI driver.
+   - It is used by Kubernetes storage components to manage attaching and detaching supported storage devices.
+   COMMANDS:
+   kubectl get volumeattachments
+   kubectl describe volumeattachment <name>
+
+6. CSIDriver
+   - CSIDriver provides information about a Container Storage Interface (CSI) driver installed in the cluster.
+   - It tells Kubernetes how the driver supports storage operations such as mounting and volume management.
+   COMMANDS:
+   kubectl get csidrivers
+   kubectl describe csidriver <driver-name>
+
+7. CSINode
+   - CSINode stores information about the CSI drivers available on a particular worker node.
+   - It helps Kubernetes identify which storage drivers and volume limits are supported by that node.
+   COMMANDS:
+   kubectl get csinodes
+   kubectl describe csinode <node-name>
+
+8. CSIStorageCapacity
+   - CSIStorageCapacity provides information about available storage capacity for a particular StorageClass.
+   - Kubernetes can use this information when deciding where to provision new persistent volumes.
+   COMMANDS:
+   kubectl get csistoragecapacities -A
+   kubectl describe csistoragecapacity <name> -n <namespace>
+
+
+============================================================
+04. CONFIGURATION & SECRET RESOURCES
+------------------------------------------------------------
+
+1. ConfigMap
+   - A ConfigMap stores non-sensitive application configuration such as environment variables, URLs and configuration files.
+   - Pods can consume this configuration through environment variables or mounted files without rebuilding the image.
+   COMMANDS:
+   kubectl get configmaps -A
+   kubectl describe configmap <configmap-name> -n <namespace>
+
+2. Secret
+   - A Secret stores sensitive information such as passwords, API tokens and database credentials.
+   - Pods can consume these values through environment variables or mounted files.
+   COMMANDS:
+   kubectl get secrets -A
+   kubectl describe secret <secret-name> -n <namespace>
+
+   NOTE: Avoid printing Secret values in terminal output or logs.
+
+3. ServiceAccount
+   - A ServiceAccount provides an identity to applications and processes running inside Kubernetes Pods.
+   - It allows workloads to authenticate with the Kubernetes API and access resources according to assigned permissions.
+   COMMANDS:
+   kubectl get serviceaccounts -A
+   kubectl describe serviceaccount <sa-name> -n <namespace>
+
+
+============================================================
+05. NAMESPACE & CLUSTER RESOURCES
+------------------------------------------------------------
+
+1. Namespace
+   - A Namespace logically separates resources within the same Kubernetes cluster.
+   - It is commonly used to separate Dev, QA and Production workloads or different application teams.
+   COMMANDS:
+   kubectl get namespaces
+   kubectl describe namespace <namespace-name>
+
+2. Node
+   - A Node represents a worker machine, either a virtual machine or physical machine, in a Kubernetes cluster.
+   - It provides CPU, memory, networking and other resources required to run application Pods.
+   COMMANDS:
+   kubectl get nodes
+   kubectl describe node <node-name>
+
+3. ResourceQuota
+   - ResourceQuota sets the maximum resource consumption allowed within a particular Namespace.
+   - It can restrict CPU, memory, storage requests and the number of objects such as Pods and PVCs.
+   COMMANDS:
+   kubectl get resourcequotas -A
+   kubectl describe resourcequota <quota-name> -n <namespace>
+
+4. LimitRange
+   - LimitRange defines minimum and maximum resource requests and limits for individual containers or Pods.
+   - It can also apply default CPU and memory requests or limits when they are not specified.
+   COMMANDS:
+   kubectl get limitranges -A
+   kubectl describe limitrange <limitrange-name> -n <namespace>
+
+5. Lease
+   - A Lease is used by Kubernetes components to coordinate activities and maintain leadership information.
+   - It is also used by worker nodes to send heartbeat information to the control plane.
+   COMMANDS:
+   kubectl get leases -A
+   kubectl describe lease <lease-name> -n <namespace>
+
+6. PriorityClass
+   - PriorityClass defines the priority level of Pods compared to other Pods in the cluster.
+   - Kubernetes uses this priority during scheduling and can preempt lower-priority Pods when necessary.
+   COMMANDS:
+   kubectl get priorityclasses
+   kubectl describe priorityclass <priorityclass-name>
+
+7. RuntimeClass
+   - RuntimeClass allows Kubernetes to select a particular container runtime configuration for running a Pod.
+   - It is useful when workloads require different runtime environments or isolation configurations.
+   COMMANDS:
+   kubectl get runtimeclasses
+   kubectl describe runtimeclass <runtimeclass-name>
+
+
+============================================================
+06. SECURITY & RBAC RESOURCES
+------------------------------------------------------------
+
+1. Role
+   - A Role defines permissions to access Kubernetes resources within a particular Namespace.
+   - For example, it can allow a user to view Pods and Services without allowing them to delete anything.
+   COMMANDS:
+   kubectl get roles -A
+   kubectl describe role <role-name> -n <namespace>
+
+2. RoleBinding
+   - A RoleBinding assigns the permissions defined in a Role to a user, group or ServiceAccount.
+   - Its permissions apply only within the Namespace where the RoleBinding exists.
+   COMMANDS:
+   kubectl get rolebindings -A
+   kubectl describe rolebinding <binding-name> -n <namespace>
+
+3. ClusterRole
+   - A ClusterRole defines permissions that can apply across the entire Kubernetes cluster.
+   - It can also define permissions for namespaced resources across multiple Namespaces.
+   COMMANDS:
+   kubectl get clusterroles
+   kubectl describe clusterrole <clusterrole-name>
+
+4. ClusterRoleBinding
+   - A ClusterRoleBinding assigns ClusterRole permissions to a user, group or ServiceAccount.
+   - It provides those permissions across the cluster rather than restricting them to one Namespace.
+   COMMANDS:
+   kubectl get clusterrolebindings
+   kubectl describe clusterrolebinding <binding-name>
+
+5. PodDisruptionBudget (PDB)
+   - A PDB defines how many application Pods must remain available during voluntary disruptions.
+   - It helps maintain application availability during activities such as node draining and cluster maintenance.
+   COMMANDS:
+   kubectl get pdb -A
+   kubectl describe pdb <pdb-name> -n <namespace>
+
+
+============================================================
+07. AUTOSCALING RESOURCES
+------------------------------------------------------------
+
+1. HorizontalPodAutoscaler (HPA)
+   - HPA automatically increases or decreases the number of application Pod replicas based on defined metrics.
+   - It commonly uses CPU or memory utilization to scale application workloads according to demand.
+   COMMANDS:
+   kubectl get hpa -A
+   kubectl describe hpa <hpa-name> -n <namespace>
+
+2. VerticalPodAutoscaler (VPA)
+   - VPA recommends or adjusts CPU and memory requests for application containers based on actual usage.
+   - It helps allocate appropriate resources to Pods without manually changing resource requests.
+   COMMANDS:
+   kubectl get vpa -A
+   kubectl describe vpa <vpa-name> -n <namespace>
+
+   NOTE: VPA generally requires an additional installation.
+
+
+============================================================
+08. MONITORING & TROUBLESHOOTING
+------------------------------------------------------------
+
+1. Event
+   - An Event records information about something that happened to a Kubernetes resource.
+   - It helps identify issues such as failed scheduling, image pull errors and container restarts.
+   COMMANDS:
+   kubectl describe pod <pod-name> -n <namespace>
+   kubectl get events -n <namespace> --sort-by=.metadata.creationTimestamp
+
+2. Events
+   - Events is the collection of Event objects available in a Kubernetes cluster.
+   - Administrators use kubectl get events to investigate recent cluster and application activities.
+   COMMANDS:
+   kubectl get events -A
+   kubectl get events -A --sort-by=.metadata.creationTimestamp
+
+3. Metrics (Metrics API)
+   - The Metrics API provides resource usage information such as CPU and memory consumption of Pods and Nodes.
+   - It is commonly used by HPA and commands like kubectl top pods and kubectl top nodes.
+   COMMANDS:
+   kubectl top nodes
+   kubectl top pods -A
+
+   NOTE: Metrics Server must be available for these commands.
+
+4. Pod Logs
+   - Pod logs contain the output generated by application containers running inside a Pod.
+   - They help troubleshoot application errors, crashes and unexpected application behaviour.
+   COMMANDS:
+   kubectl logs <pod-name> -n <namespace>
+   kubectl logs <pod-name> -n <namespace> --previous
+
+   For a specific container:
+   kubectl logs <pod-name> -c <container-name> -n <namespace>
+
+5. Pod Status
+   - Pod Status shows the current state of a Pod, including its phase, conditions and container statuses.
+   - It helps identify whether a Pod is Running, Pending, Succeeded or Failed.
+   COMMANDS:
+   kubectl get pods -A
+   kubectl describe pod <pod-name> -n <namespace>
+
+
+============================================================
+09. POLICY & SCHEDULING RESOURCES
+------------------------------------------------------------
+
+1. ValidatingAdmissionPolicy
+   - It defines rules to validate Kubernetes API requests before resources are created or updated.
+   - It helps enforce cluster policies, such as preventing workloads from using unapproved configurations.
+   COMMANDS:
+   kubectl get validatingadmissionpolicies
+   kubectl describe validatingadmissionpolicy <policy-name>
+
+2. ValidatingAdmissionPolicyBinding
+   - It connects a ValidatingAdmissionPolicy to the requests that should be checked.
+   - It determines where and how the validation policy should be enforced.
+   COMMANDS:
+   kubectl get validatingadmissionpolicybindings
+   kubectl describe validatingadmissionpolicybinding <binding-name>
+
+
+============================================================
+10. BATCH RESOURCES
+------------------------------------------------------------
+
+1. Job
+   - A Job runs a task until the required number of successful completions is achieved.
+   - It is suitable for one-time tasks such as database migrations and data processing.
+   COMMANDS:
+   kubectl get jobs -A
+   kubectl describe job <job-name> -n <namespace>
+
+2. CronJob
+   - A CronJob automatically creates Jobs according to a predefined time schedule.
+   - It is suitable for recurring tasks such as daily backups and scheduled cleanup operations.
+   COMMANDS:
+   kubectl get cronjobs -A
+   kubectl describe cronjob <cronjob-name> -n <namespace>
+
+
+============================================================
+IMPORTANT CLARIFICATIONS
+============================================================
+
+1. Volume vs PV vs PVC vs StorageClass
+   - Volume: Storage attached to a Pod.
+   - PV: Actual persistent storage represented in Kubernetes.
+   - PVC: Application's request for persistent storage.
+   - StorageClass: Defines how persistent storage is provisioned.
+
+2. ConfigMap vs Secret
+   - ConfigMap: Stores non-sensitive configuration.
+   - Secret: Stores sensitive configuration and credentials.
+
+3. Deployment vs ReplicaSet vs Pod
+   - Deployment: Manages application updates and replicas.
+   - ReplicaSet: Maintains the required number of Pods.
+   - Pod: Runs the application containers.
+
+4. Service vs Ingress vs Gateway
+   - Service: Provides stable access to backend Pods.
+   - Ingress: Defines HTTP/HTTPS routing into the cluster.
+   - Gateway: Provides a configurable network entry point.
+
+5. Event vs Logs
+   - Event: Records Kubernetes-related activities.
+   - Logs: Records output generated by application containers.
+
+6. Node vs Pod
+   - Node: Worker machine that provides resources.
+   - Pod: Application workload running on a Node.
+
+7. Resource vs API Object
+   - Kubernetes resources are objects managed through the Kubernetes API.
+   - Logs, metrics and Pod Status are useful operational information, but they are not all independent API objects.
+
+8. Built-in vs Additional Resources
+   - Most resources listed above are built into Kubernetes.
+   - VPA, Gateway API resources and other extensions may require additional installation or configuration.
+
+
+============================================================
+USEFUL KUBECTL COMMANDS - QUICK REVISION
+============================================================
+
+1. List all available Kubernetes API resources:
+   kubectl api-resources
+
+2. List only Namespaced resources:
+   kubectl api-resources --namespaced=true
+
+3. List only Cluster-scoped resources:
+   kubectl api-resources --namespaced=false
+
+4. Get all resources in a Namespace:
+   kubectl get all -n <namespace>
+
+5. Get all resources across Namespaces:
+   kubectl get all -A
+
+6. Get a particular resource in all Namespaces:
+   kubectl get pods -A
+   kubectl get services -A
+   kubectl get deployments -A
+   kubectl get configmaps -A
+
+7. Get detailed information about a resource:
+   kubectl describe <resource-type> <resource-name> -n <namespace>
+
+8. Get resource configuration in YAML:
+   kubectl get <resource-type> <resource-name> -n <namespace> -o yaml
+
+9. Get resource configuration in JSON:
+   kubectl get <resource-type> <resource-name> -n <namespace> -o json
+
+10. Check current Namespace:
+    kubectl config view --minify --output 'jsonpath={..namespace}'
+
+11. Switch Namespace:
+    kubectl config set-context --current --namespace=<namespace>
+
+12. Watch resource changes:
+    kubectl get pods -A -w
+
+13. Check cluster information:
+    kubectl cluster-info
+
+14. Check Kubernetes version:
+    kubectl version
+
+15. Check worker nodes:
+    kubectl get nodes -o wide
+
+
+============================================================
+OFFICIAL DOCUMENTATION
+============================================================
+
+Kubernetes API Reference:
+https://kubernetes.io/docs/reference/kubernetes-api/
+
+Kubernetes Workloads:
+https://kubernetes.io/docs/concepts/workloads/
+
+Kubernetes Storage:
+https://kubernetes.io/docs/concepts/storage/
+
+Kubernetes Services & Networking:
+https://kubernetes.io/docs/concepts/services-networking/
+
+Microsoft Learn - AKS Kubernetes Resources:
+https://learn.microsoft.com/en-us/azure/aks/kubernetes-portal
+
+============================================================

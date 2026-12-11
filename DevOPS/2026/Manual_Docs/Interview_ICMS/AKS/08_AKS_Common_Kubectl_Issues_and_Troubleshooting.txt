@@ -1,0 +1,483 @@
+============================================================
+1. CrashLoopBackOff
+============================================================
+MEANING:
+- Kubernetes successfully starts the container, but the container repeatedly terminates, and Kubernetes keeps attempting to restart it.
+- CrashLoopBackOff means Kubernetes is delaying successive restart attempts using an increasing back-off period; it is not the actual root cause.
+
+PROBABLE ROOT CAUSES:
+- Application process crashes because of an application configuration error, an unhandled exception, or an incorrect environment variable.
+- Application cannot connect to a required dependency such as Azure SQL Database, Redis, or another backend service and exits.
+- Application cannot find a required configuration file, ConfigMap, or Secret during startup.
+- Container has insufficient memory allocated and gets terminated after exceeding its memory limit.
+- Liveness or startup probe is incorrectly configured and Kubernetes repeatedly restarts an otherwise running application.
+- Container ENTRYPOINT, command, or arguments are incorrect, causing the application process to exit immediately.
+- Init container fails repeatedly, preventing the application container from starting successfully.
+
+SOLUTION:
+- Check previous container logs using kubectl logs <pod-name> --previous to identify why the application terminated.
+- Execute kubectl describe pod <pod-name> and inspect the Last State, Exit Code, Reason, and Events sections.
+- Correct application configuration, environment variables, missing ConfigMaps, or missing Secrets.
+- Verify database connectivity, DNS resolution, and required downstream services.
+- Increase the container memory limit if evidence confirms that memory exhaustion caused termination.
+- Correct liveness/startup probe configuration if probes are terminating a healthy but slow-starting application.
+
+TROUBLESHOOTING:
+kubectl get pods -n <namespace>
+kubectl describe pod <pod-name> -n <namespace>
+kubectl logs <pod-name> -n <namespace> --previous
+kubectl get events -n <namespace> --sort-by=.lastTimestamp
+
+============================================================
+2. ImagePullBackOff
+============================================================
+MEANING:
+- Kubernetes is unable to download the required container image from the container registry, such as Azure Container Registry (ACR).
+- Kubernetes retries the image download with increasing delays, resulting in ImagePullBackOff.
+
+PROBABLE ROOT CAUSES:
+- The specified container image name or tag does not exist in Azure Container Registry.
+- AKS kubelet identity does not have the required AcrPull permission or equivalent registry access.
+- ACR firewall, Private Endpoint, DNS, or network configuration prevents AKS from reaching the registry.
+- Registry authentication credentials are incorrect, expired, or missing.
+- The image repository path is incorrectly specified in the Kubernetes deployment configuration.
+
+SOLUTION:
+- Verify the image repository name, image name, and tag in ACR.
+- Assign the required AcrPull permission to the AKS kubelet identity when using the applicable Azure RBAC authentication model.
+- Verify ACR Private Endpoint connectivity, DNS resolution, and network restrictions.
+- Correct registry credentials if the deployment uses imagePullSecrets.
+- Confirm that the AKS cluster can reach the registry endpoint.
+
+TROUBLESHOOTING:
+kubectl describe pod <pod-name>
+kubectl get pods -n <namespace>
+az aks check-acr --resource-group <rg> --name <aks-name> --acr <acr-name>
+
+============================================================
+3. ErrImagePull
+============================================================
+MEANING:
+- Kubernetes attempted to download the container image but the image pull operation failed.
+- ErrImagePull indicates the immediate image download failure, whereas ImagePullBackOff indicates Kubernetes is retrying the failed operation with back-off delays.
+
+PROBABLE ROOT CAUSES:
+- The requested image or tag is not available in the container registry.
+- The registry rejected the authentication request because the identity lacks permission.
+- The registry endpoint cannot be reached because of network or DNS issues.
+- The image repository path is incorrect.
+
+SOLUTION:
+- Check the exact error message in pod events to identify whether the issue is authentication, image availability, or connectivity.
+- Verify the image and tag in ACR.
+- Correct the AKS identity permissions or registry credentials.
+- Resolve registry DNS and network connectivity issues.
+
+TROUBLESHOOTING:
+kubectl describe pod <pod-name>
+kubectl get events --sort-by=.lastTimestamp
+
+NOTE:
+ErrImagePull is commonly followed by ImagePullBackOff if the image pull continues to fail.
+
+============================================================
+4. Pending
+============================================================
+MEANING:
+- Kubernetes has accepted the Pod definition, but the Pod has not successfully reached the Running state.
+- A Pod can remain Pending because it has not been scheduled onto a worker node or because required setup and resource allocation are still incomplete.
+
+PROBABLE ROOT CAUSES:
+- Worker nodes do not have sufficient CPU or memory to satisfy the Pod's resource requests.
+- Node selectors, node affinity, or taints and tolerations prevent the Pod from being scheduled on available nodes.
+- PersistentVolumeClaim (PVC) is waiting for a suitable PersistentVolume or dynamic storage provisioning.
+- AKS subnet IP address capacity is exhausted, preventing required Pod networking allocation.
+- Node pool has reached its maximum configured capacity and cannot provide additional scheduling capacity.
+
+SOLUTION:
+- Run kubectl describe pod and check scheduling events for the exact reason.
+- Increase node pool capacity or provide sufficient CPU and memory resources.
+- Correct node selectors, affinity rules, or tolerations according to the intended scheduling requirements.
+- Investigate PersistentVolumeClaim and storage provisioning issues.
+- Review AKS subnet IP availability and networking configuration if Pod IP allocation is failing.
+
+TROUBLESHOOTING:
+kubectl get pods -A
+kubectl describe pod <pod-name>
+kubectl get nodes
+kubectl top nodes
+kubectl get pvc -A
+
+============================================================
+5. OOMKilled (Out Of Memory Killed)
+============================================================
+MEANING:
+- The container consumed more memory than its configured memory limit, and the Linux kernel terminated the container to protect system memory.
+- The container can restart automatically depending on the Pod restart policy.
+- OOMKilled is a termination reason, not a Pod phase.
+
+PROBABLE ROOT CAUSES:
+- Application consumes more memory than the memory limit configured in its container specification.
+- Application has a memory leak and continuously consumes additional memory over time.
+- Sudden application traffic increases memory consumption beyond the allocated limit.
+- Memory requests and limits were configured too low for the application's actual workload.
+- Application has inefficient memory management or processes unexpectedly large datasets.
+
+SOLUTION:
+- Check the container's Last State and termination reason using kubectl describe pod.
+- Review previous application logs and memory utilization metrics.
+- Increase the container memory limit based on actual application memory requirements.
+- Configure appropriate memory requests to help Kubernetes schedule the Pod on a node with sufficient capacity.
+- Ask the application team to investigate memory leaks or inefficient memory consumption.
+- Check node-level memory pressure separately because node memory pressure can also cause Pod eviction.
+
+TROUBLESHOOTING:
+kubectl describe pod <pod-name>
+kubectl logs <pod-name> --previous
+kubectl top pods -A
+kubectl top nodes
+kubectl get events -A --sort-by=.lastTimestamp
+
+IMPORTANT:
+OOMKilled vs Evicted:
+- OOMKilled: A container is terminated after exceeding its memory limit.
+- Evicted: Kubernetes removes a Pod from a node, commonly because the node is experiencing memory or disk pressure.
+
+============================================================
+6. CreateContainerConfigError
+============================================================
+MEANING:
+- Kubernetes cannot create the container because its required configuration is missing, invalid, or cannot be resolved.
+- The container has not successfully started because its configuration prerequisites are not satisfied.
+
+PROBABLE ROOT CAUSES:
+- Deployment references a ConfigMap that does not exist.
+- Deployment references a Secret that does not exist.
+- Required environment variables or configuration references are incorrectly defined.
+- A Secret or ConfigMap key referenced by the container is missing.
+
+SOLUTION:
+- Inspect the Pod events to identify the exact missing configuration.
+- Verify that the referenced ConfigMap and Secret exist in the same namespace as the Pod.
+- Correct the ConfigMap or Secret name and key references.
+- Ensure the application deployment references the correct configuration.
+
+TROUBLESHOOTING:
+kubectl describe pod <pod-name>
+kubectl get configmap -n <namespace>
+kubectl get secrets -n <namespace>
+kubectl describe deployment <deployment-name>
+
+============================================================
+7. ContainerCreating
+============================================================
+MEANING:
+- Kubernetes has scheduled the Pod to a worker node, but the container runtime is still preparing the container.
+- The container is not yet ready to start running.
+
+PROBABLE ROOT CAUSES:
+- Container image is still being downloaded from ACR.
+- Required Azure Managed Disk or Azure Files volume is being mounted.
+- Container networking and Pod IP address allocation are taking longer than expected.
+- Worker node is experiencing resource pressure or container runtime issues.
+- Required storage resources are unavailable or cannot be attached.
+
+SOLUTION:
+- Check Pod events to identify which container preparation operation is taking time.
+- Verify ACR image download and authentication if image pulling is incomplete.
+- Check PersistentVolumeClaim, PersistentVolume, and storage mount events.
+- Investigate node health and available resources.
+- Verify networking and IP address allocation if the Pod network is not ready.
+
+TROUBLESHOOTING:
+kubectl describe pod <pod-name>
+kubectl get pods -o wide
+kubectl get pvc -n <namespace>
+kubectl get nodes
+
+============================================================
+8. Crash / Error
+============================================================
+MEANING:
+- Error indicates that a container or Pod has encountered a failure during execution or termination.
+- Unlike CrashLoopBackOff, Error does not specifically indicate that Kubernetes is repeatedly restarting the container.
+
+PROBABLE ROOT CAUSES:
+- Application process exits with a non-zero exit code.
+- Application encounters an unhandled exception during execution.
+- Required application configuration or dependency is unavailable.
+- Container command or startup arguments are incorrect.
+- An initialization process fails before the main application can execute.
+
+SOLUTION:
+- Check the container exit code and termination reason.
+- Review current or previous application logs.
+- Correct application configuration and startup commands.
+- Verify connectivity to required external dependencies.
+- Check init container logs if the failure occurs during initialization.
+
+TROUBLESHOOTING:
+kubectl describe pod <pod-name>
+kubectl logs <pod-name> --previous
+kubectl get pod <pod-name> -o yaml
+
+============================================================
+9. Evicted
+============================================================
+MEANING:
+- Kubernetes Kubelet removes a Pod from a worker node because the node is experiencing resource pressure.
+- The Pod is terminated and marked as Failed with the reason Evicted.
+- A Deployment or ReplicaSet may create a replacement Pod on another suitable node.
+
+PROBABLE ROOT CAUSES:
+- Worker node has insufficient available memory.
+- Worker node has insufficient ephemeral storage.
+- Container logs or temporary application files consume excessive node disk space.
+- Multiple workloads consume more resources than the node can safely provide.
+
+SOLUTION:
+- Check node conditions for MemoryPressure and DiskPressure.
+- Identify which workloads are consuming excessive memory or ephemeral storage.
+- Increase node pool capacity if the cluster requires additional resources.
+- Review application temporary files and container logging behavior.
+- Configure suitable Pod resource requests and limits.
+
+TROUBLESHOOTING:
+kubectl describe pod <pod-name>
+kubectl describe node <node-name>
+kubectl get events -A --sort-by=.lastTimestamp
+kubectl top nodes
+
+============================================================
+10. Node NotReady
+============================================================
+MEANING:
+- The AKS worker node is registered with the Kubernetes cluster but is not reporting healthy status to the Kubernetes control plane.
+- Pods running on that node may become unavailable, and Kubernetes may stop scheduling new workloads onto it.
+
+PROBABLE ROOT CAUSES:
+- Worker node VM or underlying Azure infrastructure is experiencing an issue.
+- Kubelet service is unhealthy or unable to communicate with the API server.
+- Node is experiencing MemoryPressure or DiskPressure.
+- Network connectivity between the worker node and Kubernetes control plane is interrupted.
+- Container runtime or node-level networking components are unhealthy.
+
+SOLUTION:
+- Check node conditions and events using kubectl describe node.
+- Check the corresponding Azure Virtual Machine Scale Set instance health.
+- Investigate node CPU, memory, disk, and network conditions.
+- Verify outbound connectivity required for AKS control-plane communication.
+- Check whether AKS node auto-repair is already attempting remediation before manually replacing or restarting nodes.
+
+TROUBLESHOOTING:
+kubectl get nodes
+kubectl describe node <node-name>
+kubectl get pods -A -o wide
+kubectl get events -A --sort-by=.lastTimestamp
+
+============================================================
+11. ImagePullSecrets / Authentication Error
+============================================================
+MEANING:
+- Kubernetes cannot authenticate against a private container registry because the required registry credentials are unavailable or invalid.
+
+PROBABLE ROOT CAUSES:
+- imagePullSecret does not exist in the Pod's namespace.
+- Registry username or password is incorrect or expired.
+- Deployment references the wrong Secret name.
+- Registry access permissions have been revoked.
+
+SOLUTION:
+- Verify that the required Secret exists in the same namespace.
+- Verify the registry credentials and authentication configuration.
+- Correct the imagePullSecret reference in the Pod specification.
+- For AKS-to-ACR integration, prefer the supported managed identity and Azure RBAC approach where applicable.
+
+TROUBLESHOOTING:
+kubectl get secrets -n <namespace>
+kubectl describe pod <pod-name>
+kubectl get serviceaccount -n <namespace>
+
+============================================================
+12. Failed Liveness Probe
+============================================================
+MEANING:
+- Kubernetes performs a liveness check to determine whether the container is still healthy.
+- When the configured liveness probe fails beyond its failure threshold, Kubernetes restarts the container.
+
+PROBABLE ROOT CAUSES:
+- Application is taking longer than expected to initialize.
+- Health-check endpoint is returning an unsuccessful HTTP response.
+- Application is not listening on the configured port.
+- Probe timeout or failure threshold is too aggressive.
+- CPU or memory pressure causes the application to respond too slowly.
+
+SOLUTION:
+- Verify the configured health-check endpoint, port, and expected response.
+- Adjust initialDelaySeconds, timeoutSeconds, and failureThreshold according to application startup and response behavior.
+- Use a startup probe for applications that require longer initialization.
+- Investigate application resource consumption and actual application health.
+
+TROUBLESHOOTING:
+kubectl describe pod <pod-name>
+kubectl logs <pod-name>
+kubectl logs <pod-name> --previous
+
+============================================================
+13. Failed Readiness Probe
+============================================================
+MEANING:
+- Kubernetes determines that the container is running but is not ready to receive application traffic.
+- The Pod is removed from the ready endpoints of its Service until the readiness check succeeds.
+- Unlike a failed liveness probe, a readiness probe failure does not itself restart the container.
+
+PROBABLE ROOT CAUSES:
+- Application is still initializing and cannot serve requests.
+- Application health endpoint is returning an unsuccessful response.
+- Required database or downstream dependency is unavailable.
+- Incorrect readiness probe port, path, or timeout is configured.
+
+SOLUTION:
+- Verify the application's readiness endpoint and expected response.
+- Check application logs and required dependency connectivity.
+- Correct readiness probe configuration.
+- Ensure the application becomes ready before receiving production traffic.
+
+TROUBLESHOOTING:
+kubectl describe pod <pod-name>
+kubectl get pods
+kubectl get endpoints <service-name>
+
+============================================================
+14. DNS Resolution Failure
+============================================================
+MEANING:
+- The application or Pod cannot translate a DNS hostname into an IP address.
+- As a result, the application cannot locate another Kubernetes Service or an external dependency such as Azure SQL Database.
+
+PROBABLE ROOT CAUSES:
+- CoreDNS Pods are unhealthy or unable to process DNS requests.
+- DNS traffic on UDP/TCP port 53 is blocked by a network policy or other network control.
+- Private DNS Zone is not linked to the correct VNet.
+- DNS forwarding or upstream DNS server configuration is incorrect.
+- Application is using an incorrect hostname.
+
+SOLUTION:
+- Check CoreDNS Pod health in the kube-system namespace.
+- Test hostname resolution from inside a troubleshooting Pod.
+- Verify Private DNS Zone records and VNet links.
+- Check network policies, NSGs, routing, and firewall rules affecting DNS traffic.
+- Correct the hostname or DNS forwarding configuration.
+
+TROUBLESHOOTING:
+kubectl get pods -n kube-system
+kubectl logs -n kube-system <coredns-pod-name>
+kubectl exec -it <pod-name> -- nslookup <hostname>
+
+============================================================
+15. Service Not Accessible / Connection Refused
+============================================================
+MEANING:
+- The application or another Pod cannot establish a connection to the intended Kubernetes Service or backend application.
+- Connection Refused generally means the destination was reachable but no process accepted the connection on the requested address and port.
+
+PROBABLE ROOT CAUSES:
+- Kubernetes Service references the wrong targetPort.
+- Application is listening on a different port than expected.
+- Application listens only on localhost (127.0.0.1) instead of the Pod network interface.
+- Service selector does not match the intended Pod labels.
+- No healthy or ready Pod endpoints are available behind the Service.
+- NetworkPolicy blocks the required ingress or egress traffic.
+
+SOLUTION:
+- Verify Service port, targetPort, and Pod container listening port.
+- Check Service selectors against actual Pod labels.
+- Verify that backend Pods are Running and Ready.
+- Check Service endpoints or EndpointSlices.
+- Review NetworkPolicy rules and application listening address.
+
+TROUBLESHOOTING:
+kubectl get svc -n <namespace>
+kubectl describe svc <service-name>
+kubectl get endpoints <service-name>
+kubectl get endpointslices -n <namespace>
+kubectl get pods --show-labels -n <namespace>
+kubectl describe pod <pod-name>
+
+============================================================
+16. kubectl Unauthorized (401)
+============================================================
+MEANING:
+- The Kubernetes API server cannot authenticate the identity making the kubectl request.
+
+PROBABLE ROOT CAUSES:
+- User's Microsoft Entra ID authentication token has expired.
+- Incorrect Azure account or tenant is being used.
+- Kubeconfig contains outdated or incorrect authentication configuration.
+- User is not successfully authenticated against the configured identity provider.
+
+SOLUTION:
+- Verify the currently logged-in Azure identity.
+- Reauthenticate using Azure CLI.
+- Refresh AKS cluster credentials.
+- Verify the correct kubeconfig context and authentication configuration.
+
+TROUBLESHOOTING:
+az account show
+az login
+az aks get-credentials --resource-group <rg> --name <aks-name> --overwrite-existing
+kubectl config current-context
+
+============================================================
+17. kubectl Forbidden (403)
+============================================================
+MEANING:
+- The identity has been authenticated, but it does not have sufficient authorization to perform the requested Kubernetes operation.
+
+PROBABLE ROOT CAUSES:
+- User does not have the required Azure RBAC permission for AKS operations.
+- Kubernetes RBAC Role or ClusterRole does not grant the required action.
+- RoleBinding or ClusterRoleBinding is missing or references the wrong identity.
+- User has access to a namespace but is attempting to perform an operation outside that namespace.
+
+SOLUTION:
+- Identify whether the cluster uses Azure RBAC for Kubernetes Authorization or native Kubernetes RBAC.
+- Verify the user's role assignments or Kubernetes RoleBindings.
+- Assign the minimum required permissions at the appropriate scope.
+- Confirm that the requested operation is permitted by the applicable authorization model.
+
+TROUBLESHOOTING:
+az aks show --resource-group <rg> --name <aks-name>
+kubectl auth can-i get pods -n <namespace>
+kubectl auth can-i create deployments -n <namespace>
+kubectl get rolebindings -A
+kubectl get clusterrolebindings
+
+============================================================
+18. kubectl Unable to Connect / API Server Timeout
+============================================================
+MEANING:
+- kubectl cannot establish communication with the Kubernetes API server.
+- The issue can occur before authentication and authorization are even evaluated.
+
+PROBABLE ROOT CAUSES:
+- User's machine cannot reach the AKS API server endpoint.
+- AKS is configured as a private cluster and the user is outside the connected private network.
+- VPN or ExpressRoute connectivity is unavailable.
+- API server DNS resolution is failing.
+- Firewall, NSG, or routing configuration is blocking the required connectivity.
+
+SOLUTION:
+- Verify the AKS API server endpoint and whether the cluster is private or public.
+- Check VPN, ExpressRoute, or jump-host connectivity for private clusters.
+- Verify DNS resolution of the API server FQDN.
+- Check firewall and routing rules.
+- Verify AKS cluster availability through Azure Portal or Azure CLI.
+
+TROUBLESHOOTING:
+az aks show --resource-group <rg> --name <aks-name>
+kubectl cluster-info
+kubectl get nodes
+nslookup <aks-api-server-fqdn>
+
+============================================================
